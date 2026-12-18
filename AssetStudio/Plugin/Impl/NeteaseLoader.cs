@@ -62,7 +62,7 @@ public class NeteaseLoader : FileLoader
         bundle.m_Header.flags &= ~ArchiveFlags.BlockInfoNeedPaddingAtStart;
 
         bundle.ReadBlocksInfoAndDirectory(reader);
-        if (bundle.m_BlocksInfo.Length == 0)
+        if (bundle.m_BlocksInfo.Count == 0)
             return null;
 
         var firstBlock = bundle.m_BlocksInfo[0];

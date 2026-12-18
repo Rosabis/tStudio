@@ -20,7 +20,7 @@ public sealed record ExportManifest(string Name, string Container, ClassIDType T
             ExportListType.XML => "assets.xml",
             _ => throw new ArgumentException("Select JSON or XML for a manifest.")
         };
-        Directory.CreateDirectory(folder);
+        System.IO.Directory.CreateDirectory(folder);
         string path = Path.Combine(folder, name);
         string temp = Path.Combine(folder, Path.GetRandomFileName());
         using var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None);
