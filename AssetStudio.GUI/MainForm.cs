@@ -17,6 +17,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using AssetStudio.hpf;
 using static AssetStudio.GUI.Studio;
 
 namespace AssetStudio.GUI
@@ -254,11 +255,58 @@ namespace AssetStudio.GUI
             {
                 await Task.Run(() => assetsManager.LoadFolder(paths[0]));
             }
+            else if (paths.Length == 1 && File.Exists(paths[0]) &&
+                     string.Equals(Path.GetExtension(paths[0]), ".hpf", StringComparison.OrdinalIgnoreCase))
+            {
+                await Task.Run(() => LoadHpf(paths[0]));
+            }
             else
             {
                 await Task.Run(() => assetsManager.LoadFiles(paths));
             }
             BuildAssetStructures();
+        }
+
+        private void LoadHpf(string file)
+        {
+            var folder = Path.GetDirectoryName(file);
+            var savePrefix = Path.Combine(folder, "exports");
+            var name = Path.GetFileNameWithoutExtension(file);
+            var savePath = Path.Combine(savePrefix, name);
+
+            if (Directory.Exists(savePath))
+            {
+                Directory.Delete(savePath, true);
+            }
+
+            HPFHelper.RunFile(file);
+            assetsManager.LoadFolder(savePath);
+        }
+
+        private async void extractHPFToolStripMenuItem_Click(object sender, EventArgs e)
+        {
+            var openFileDialog = new OpenFileDialog();
+            openFileDialog.Filter = "HPF archives|*.hpf|All files|*.*";
+            openFileDialog.InitialDirectory = openDirectoryBackup;
+            if (openFileDialog.ShowDialog(this) == DialogResult.OK)
+            {
+                ResetForm();
+                openDirectoryBackup = Path.GetDirectoryName(openFileDialog.FileName);
+                await Task.Run(() => LoadHpf(openFileDialog.FileName));
+                BuildAssetStructures();
+            }
+        }
+
+        private async void extractHPFFolderToolStripMenuItem_Click(object sender, EventArgs e)
+        {
+            var openFolderDialog = new OpenFolderDialog();
+            openFolderDialog.InitialFolder = openDirectoryBackup;
+            if (openFolderDialog.ShowDialog(this) == DialogResult.OK)
+            {
+                ResetForm();
+                openDirectoryBackup = openFolderDialog.Folder;
+                await Task.Run(() => HPFHelper.RunFolder(openFolderDialog.Folder));
+            }
         }
 
         private async void ForceGC_Click(object sender, EventArgs e)

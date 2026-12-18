@@ -42,6 +42,8 @@ namespace AssetStudio.GUI
             decryptFileToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             extractFolderToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             DecryptFolderToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
+            extractHPFToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
+            extractHPFFolderToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             toolStripSeparator6 = new System.Windows.Forms.ToolStripSeparator();
             resetToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             abortStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
@@ -221,7 +223,7 @@ namespace AssetStudio.GUI
             // 
             // fileToolStripMenuItem
             // 
-            fileToolStripMenuItem.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] { loadFileToolStripMenuItem, loadFolderToolStripMenuItem, toolStripMenuItem1, extractFileToolStripMenuItem, extractFolderToolStripMenuItem, decryptFileToolStripMenuItem,DecryptFolderToolStripMenuItem, toolStripSeparator6, resetToolStripMenuItem, exportLoadedPathsMenuItem,abortStripMenuItem , ForceGCStripMenuItem });
+            fileToolStripMenuItem.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] { loadFileToolStripMenuItem, loadFolderToolStripMenuItem, toolStripMenuItem1, extractFileToolStripMenuItem, extractFolderToolStripMenuItem, extractHPFToolStripMenuItem, extractHPFFolderToolStripMenuItem, decryptFileToolStripMenuItem,DecryptFolderToolStripMenuItem, toolStripSeparator6, resetToolStripMenuItem, exportLoadedPathsMenuItem,abortStripMenuItem , ForceGCStripMenuItem });
             fileToolStripMenuItem.Name = "fileToolStripMenuItem";
             fileToolStripMenuItem.Size = new System.Drawing.Size(37, 20);
             fileToolStripMenuItem.Text = "File";
@@ -272,6 +274,20 @@ namespace AssetStudio.GUI
             extractFolderToolStripMenuItem.Size = new System.Drawing.Size(144, 22);
             extractFolderToolStripMenuItem.Text = "Extract folder";
             extractFolderToolStripMenuItem.Click += extractFolderToolStripMenuItem_Click;
+            // 
+            // extractHPFToolStripMenuItem
+            // 
+            extractHPFToolStripMenuItem.Name = "extractHPFToolStripMenuItem";
+            extractHPFToolStripMenuItem.Size = new System.Drawing.Size(144, 22);
+            extractHPFToolStripMenuItem.Text = "Extract HPF";
+            extractHPFToolStripMenuItem.Click += extractHPFToolStripMenuItem_Click;
+            // 
+            // extractHPFFolderToolStripMenuItem
+            // 
+            extractHPFFolderToolStripMenuItem.Name = "extractHPFFolderToolStripMenuItem";
+            extractHPFFolderToolStripMenuItem.Size = new System.Drawing.Size(144, 22);
+            extractHPFFolderToolStripMenuItem.Text = "Extract HPF folder";
+            extractHPFFolderToolStripMenuItem.Click += extractHPFFolderToolStripMenuItem_Click;
             // 
             // DecryptFolderToolStripMenuItem
             // 
@@ -1600,6 +1616,8 @@ namespace AssetStudio.GUI
         private System.Windows.Forms.ToolStripMenuItem decryptFileToolStripMenuItem;
         private System.Windows.Forms.ToolStripMenuItem extractFolderToolStripMenuItem;
         private System.Windows.Forms.ToolStripMenuItem DecryptFolderToolStripMenuItem;
+        private System.Windows.Forms.ToolStripMenuItem extractHPFToolStripMenuItem;
+        private System.Windows.Forms.ToolStripMenuItem extractHPFFolderToolStripMenuItem;
         private System.Windows.Forms.OpenFileDialog openFileDialog1;
         private System.Windows.Forms.ToolStripMenuItem showExpOpt;
         private GOHierarchy sceneTreeView;

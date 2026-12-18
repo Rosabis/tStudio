@@ -107,12 +107,71 @@ internal static class SerializationChecks
             if (bundle.fileList.Count != 0 || member.Position != size) throw new Exception("Footer did not end at member boundary");
         }
         if (count != 2) throw new Exception("Missing second bundle");
+        CheckUnity6SkinLayouts();
+        var badMember = buffer.ToArray().Take(size).ToArray();
+        BinaryPrimitives.WriteInt64BigEndian(badMember.AsSpan(12 + strings.Length, 8), size + 100);
+        using var badReader = new FileReader("bad.unity3d", new MemoryStream(badMember), game);
+        try { new BundleFile(badReader, game); throw new Exception("Oversized bundle member accepted"); }
+        catch (InvalidDataException) { }
         slice.Offset = size;
         if (slice.Seek(3, SeekOrigin.Current) != 3 || buffer.Position != size + 3) throw new Exception("Slice seek lost base offset");
         var prefix = "UnityFS\0stubUnityFS\0prefix"u8.ToArray();
         using var wrapped = new FileReader("wrapped", new MemoryStream(prefix.Concat(buffer.ToArray().Take(size)).ToArray()), game);
         using var unwrapped = ImportHelper.ParseFakeHeader(wrapped);
         if (unwrapped.Length != size || unwrapped.FileType != FileType.BundleFile) throw new Exception("Prefix handling mismatch");
+    }
+
+    private static void CheckUnity6SkinLayouts()
+    {
+        var type = typeof(SkinnedMeshRenderer);
+        var analyzeA = type.GetMethod("AnalyzeLayoutA", BindingFlags.Static | BindingFlags.NonPublic);
+        var analyzeB = type.GetMethod("AnalyzeLayoutB", BindingFlags.Static | BindingFlags.NonPublic);
+        if (analyzeA == null || analyzeB == null) throw new Exception("Unity 6 layout analyzers missing");
+
+        static byte[] Pointer(int fileId, long pathId)
+        {
+            using var ms = new MemoryStream();
+            using var w = new BinaryWriter(ms);
+            w.Write(fileId);
+            w.Write(pathId);
+            return ms.ToArray();
+        }
+
+        static bool Flag(object info, string name) => (bool)info.GetType().GetField(name).GetValue(info);
+        static int Number(object info, string name) => (int)info.GetType().GetField(name).GetValue(info);
+
+        // Layout B: bone count, one bone PPtr, two blend weights, root PPtr, AABB, dirty flag.
+        using (var b = new MemoryStream())
+        {
+            using (var w = new BinaryWriter(b)) { w.Write(1); w.Write(Pointer(0, 1)); w.Write(2); w.Write(1f); w.Write(2f); w.Write(Pointer(0, 2)); w.Write(new byte[24]); w.Write((byte)1); w.Write(new byte[3]); }
+            var raw = b.ToArray();
+            if (raw.Length != 68) throw new Exception("Layout B fixture size mismatch");
+            object info = analyzeB.Invoke(null, new object[] { raw });
+            if (!Flag(info, "Valid") || !Flag(info, "ExactEnd") || Number(info, "BoneCount") != 1 || Number(info, "BlendCount") != 2)
+                throw new Exception("Unity 6 layout B not recognized");
+        }
+
+        // Layout A: root PPtr first, bone count, one bone PPtr, then a 44-byte tail.
+        using (var a = new MemoryStream())
+        {
+            using (var w = new BinaryWriter(a)) { w.Write(Pointer(0, 3)); w.Write(1); w.Write(Pointer(0, 4)); w.Write(new byte[44]); }
+            var raw = a.ToArray();
+            object info = analyzeA.Invoke(null, new object[] { raw });
+            if (!Flag(info, "Valid") || Number(info, "BoneCount") != 1 || Number(info, "RemainingBytes") != 44)
+                throw new Exception("Unity 6 layout A not recognized");
+        }
+
+        // Malformed: implausible bone count must be rejected by B.
+        var bad = new byte[] { 0xFF, 0xFF, 0xFF, 0x7F };
+        object badB = analyzeB.Invoke(null, new object[] { bad });
+        if ((bool)badB.GetType().GetField("Valid").GetValue(badB))
+            throw new Exception("Implausible Unity 6 layout B accepted");
+        // An implausible root pointer must be rejected by A.
+        var badRoot = new byte[64];
+        Array.Copy(new byte[] { 0xFF, 0xFF, 0xFF, 0x7F }, badRoot, 4);
+        object badA = analyzeA.Invoke(null, new object[] { badRoot });
+        if ((bool)badA.GetType().GetField("Valid").GetValue(badA))
+            throw new Exception("Implausible Unity 6 layout A accepted");
     }
 
     private static void CheckGameLayout(SerializedFile file, GameType profile)

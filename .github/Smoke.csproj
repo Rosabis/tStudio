@@ -12,4 +12,10 @@
     <Reference Include="SixLabors.ImageSharp" HintPath="$(Published)/SixLabors.ImageSharp.dll" />
     <Reference Include="Newtonsoft.Json" HintPath="$(Published)/Newtonsoft.Json.dll" />
   </ItemGroup>
+  <Target Name="CopyPublishedFiles" AfterTargets="Build" Condition="Exists('$(Published)')">
+    <ItemGroup>
+      <PublishedFiles Include="$(Published)/**/*.*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(PublishedFiles)" DestinationFiles="@(PublishedFiles->'$(OutputPath)%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
 </Project>

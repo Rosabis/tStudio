@@ -37,7 +37,28 @@ namespace AssetStudio.Plugin
 
     public static class PluginManager
     {
-        private static IFileLoader[] loaders = Array.Empty<IFileLoader>();
+        // Built-in loaders from the lukefz fork. They are always active; externally
+        // loaded plugins are prepended ahead of them by Load().
+        private static readonly IFileLoader[] BuiltinLoaders = new IFileLoader[]
+        {
+            new Impl.FairGuardLoaders(),
+            new Impl.FakeHeaderLoader(),
+            new Impl.HoloearthLoader(),
+            new Impl.IsekaiLoader(),
+            new Impl.JumpLoader(),
+            new Impl.MiscCnLoader(),
+            new Impl.NarutoLoader(),
+            new Impl.NeteaseLoader(),
+            new Impl.NikkeLoader(),
+            new Impl.OnePieceLoader(),
+            new Impl.OnePunchLoader(),
+            new Impl.SeasunLoader(),
+            new Impl.ShengquLoader(),
+            new Impl.SingleByteXorLoader(),
+            new Impl.XinYuanLoader()
+        };
+
+        private static IFileLoader[] loaders = BuiltinLoaders;
         public static ITypeTreeProvider Provider { get; private set; }
 
         // Only load an assembly explicitly chosen by the user, never from an asset scan.
@@ -48,7 +69,9 @@ namespace AssetStudio.Plugin
                     (typeof(IFileLoader).IsAssignableFrom(t) || typeof(ITypeTreeProvider).IsAssignableFrom(t)))
                 .Select(t => Activator.CreateInstance(t)).ToArray();
             if (types.Length == 0) throw new InvalidDataException("No compatible file loader or type tree provider found.");
-            var provider = types.OfType<ITypeTreeProvider>().SingleOrDefault();
+            var providers = types.OfType<ITypeTreeProvider>().ToArray();
+            if (providers.Length > 1) throw new InvalidDataException("A plugin may expose at most one type tree provider.");
+            var provider = providers.SingleOrDefault();
             if (provider != null)
             {
                 var source = selectData(provider.Name);
@@ -63,7 +86,7 @@ namespace AssetStudio.Plugin
 
         public static void Clear()
         {
-            loaders = Array.Empty<IFileLoader>();
+            loaders = BuiltinLoaders;
             Provider = null;
         }
 
@@ -78,7 +101,16 @@ namespace AssetStudio.Plugin
             {
                 foreach (var loader in registered)
                 {
-                    bool accepted = loader.CanProcessFile(source, path);
+                    source.Position = 0;
+                    bool accepted;
+                    try
+                    {
+                        accepted = loader.CanProcessFile(source, path);
+                    }
+                    catch (Exception)
+                    {
+                        accepted = false; // A probing loader must not abort loading the file.
+                    }
                     source.Position = 0;
                     if (!accepted) continue;
                     stream = loader.ProcessFile(source, path);

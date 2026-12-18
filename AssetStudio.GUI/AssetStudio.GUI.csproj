@@ -10,6 +10,7 @@
 		<FileVersion>1.36.00</FileVersion>
 		<Copyright>Copyright © Razmoth 2022; Copyright © Perfare 2018-2022</Copyright>
 		<DebugType>embedded</DebugType>
+		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 	</PropertyGroup>
 
 	<ItemGroup>
@@ -47,6 +48,10 @@
 		<ContentWithTargetPath Include="Libraries\oo2core_9_win64.dll">
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 			<TargetPath>oo2core_9_win64.dll</TargetPath>
+		</ContentWithTargetPath>
+		<ContentWithTargetPath Include="Libraries\HpfSys.dll">
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+			<TargetPath>HpfSys.dll</TargetPath>
 		</ContentWithTargetPath>
 	</ItemGroup>
 

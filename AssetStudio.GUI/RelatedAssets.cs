@@ -139,11 +139,29 @@ internal sealed class RelatedAssets
         return new PPtr<Object>(file, id, owner.assetsFile).TryGet(out var obj) ? obj : null;
     }
 
+    // The Arknights fork routes Spine assets into Battle/Building folders by container,
+    // treats GameObjects named "Front"/"Back" as the two battle faces, and separates
+    // "illust_" prefabs. Reproduce those entry points while keeping the generic walk.
+    private static string CharacterCategory(Object obj)
+    {
+        if (obj is GameObject go)
+        {
+            var name = go.Name ?? "";
+            if (name == "Front") return "Battle-Front";
+            if (name == "Back") return "Battle-Back";
+            if (name.StartsWith("illust_", StringComparison.OrdinalIgnoreCase)) return "Illust";
+        }
+        var container = obj.assetsFile?.originalPath ?? "";
+        if (container.Contains("/battle/") || container.Contains("\\battle\\")) return "Battle";
+        if (container.Contains("/building/") || container.Contains("\\building\\")) return "Building";
+        return "";
+    }
+
     private void WriteCharacter(Object root, string path)
     {
         var visited = new HashSet<(Object, string)>();
         var queue = new Queue<(Object, string)>();
-        queue.Enqueue((root, ""));
+        queue.Enqueue((root, CharacterCategory(root)));
         while (queue.TryDequeue(out var entry))
         {
             var (obj, side) = entry;

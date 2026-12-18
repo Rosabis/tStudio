@@ -324,6 +324,14 @@ namespace AssetStudio
         private bool HasUncompressedDataHash = true;
         private bool HasBlockInfoNeedPaddingAtStart = true;
 
+        // Parameterless construction is used by the built-in file loaders, which
+        // assemble a bundle step by step from an already transformed stream.
+        public BundleFile()
+        {
+            Game = GameManager.GetGame(GameType.Normal);
+            m_Header = new Header();
+        }
+
         public BundleFile(FileReader reader, Game game, bool partial = false, bool readBlocks = true)
         {
             Game = game;
@@ -388,12 +396,164 @@ namespace AssetStudio
                             ReadFiles(blocksStream, reader.FullPath);
                         }
                         if (reader.BaseStream is OffsetStream && m_Header.signature == "UnityFS" &&
-                            (m_Header.flags & ArchiveFlags.BlocksInfoAtTheEnd) != 0 && m_Header.size > reader.Position)
+                            (m_Header.flags & ArchiveFlags.BlocksInfoAtTheEnd) != 0 && m_Header.size > 0)
+                        {
+                            if (m_Header.size < reader.Position || m_Header.size > reader.Length)
+                                throw new InvalidDataException("Invalid bundle member size.");
                             reader.Position = m_Header.size;
+                        }
                     }
                     break;
             }
         }
+        // ---- Compatibility surface for the built-in game file loaders ------------
+        // The loaders assemble a UnityFS bundle step by step from a stream that has
+        // already been decrypted/rewritten. These helpers mirror the decomposition
+        // used by the upstream fork while reusing this project's types.
+
+        public static BundleFile Create(FileReader reader)
+        {
+            return new BundleFile(reader, reader.Game);
+        }
+
+        public void Initialize(EndianBinaryReader reader)
+        {
+            m_Header.signature = reader.ReadStringToNull();
+            m_Header.version = reader.ReadUInt32();
+            m_Header.unityVersion = reader.ReadStringToNull();
+            m_Header.unityRevision = reader.ReadStringToNull();
+        }
+
+        public void ReadHeader(EndianBinaryReader reader)
+        {
+            m_Header.size = reader.ReadInt64();
+            m_Header.compressedBlocksInfoSize = reader.ReadUInt32();
+            m_Header.uncompressedBlocksInfoSize = reader.ReadUInt32();
+            m_Header.flags = (ArchiveFlags)reader.ReadUInt32();
+            if (m_Header.signature != "UnityFS")
+                reader.ReadByte();
+        }
+
+        public void ReadBlocksInfoAndDirectory(EndianBinaryReader reader, Action<byte[]> preDecompressionCallback)
+        {
+            byte[] blocksInfoBytes;
+            if (m_Header.version >= 7)
+            {
+                reader.AlignStream(16);
+            }
+            if ((m_Header.flags & ArchiveFlags.BlocksInfoAtTheEnd) != 0)
+            {
+                var position = reader.Position;
+                reader.Position = reader.BaseStream.Length - m_Header.compressedBlocksInfoSize;
+                blocksInfoBytes = reader.ReadBytes((int)m_Header.compressedBlocksInfoSize);
+                reader.Position = position;
+            }
+            else
+            {
+                blocksInfoBytes = reader.ReadBytes((int)m_Header.compressedBlocksInfoSize);
+            }
+
+            var uncompressedSize = m_Header.uncompressedBlocksInfoSize;
+            var compressionType = (CompressionType)(m_Header.flags & ArchiveFlags.CompressionTypeMask);
+            preDecompressionCallback?.Invoke(blocksInfoBytes);
+
+            MemoryStream blocksInfoUncompressedStream;
+            switch (compressionType)
+            {
+                case CompressionType.None:
+                    blocksInfoUncompressedStream = new MemoryStream(blocksInfoBytes);
+                    break;
+                case CompressionType.Lzma:
+                    blocksInfoUncompressedStream = new MemoryStream((int)uncompressedSize);
+                    using (var compressed = new MemoryStream(blocksInfoBytes))
+                    {
+                        SevenZipHelper.StreamDecompress(compressed, blocksInfoUncompressedStream, m_Header.compressedBlocksInfoSize, m_Header.uncompressedBlocksInfoSize);
+                    }
+                    blocksInfoUncompressedStream.Position = 0;
+                    break;
+                case CompressionType.Lz4:
+                case CompressionType.Lz4HC:
+                    var uncompressedBytes = new byte[uncompressedSize];
+                    var numWrite = LZ4Codec.Decode(blocksInfoBytes, uncompressedBytes);
+                    if (numWrite != uncompressedSize)
+                        throw new IOException($"Lz4 decompression error, write {numWrite} bytes but expected {uncompressedSize} bytes");
+                    blocksInfoUncompressedStream = new MemoryStream(uncompressedBytes);
+                    break;
+                default:
+                    throw new IOException($"Unsupported compression type {compressionType}");
+            }
+
+            using (var blocksInfoReader = new EndianBinaryReader(blocksInfoUncompressedStream))
+            {
+                blocksInfoReader.ReadBytes(16); // uncompressed data hash
+                var blocksInfoCount = blocksInfoReader.ReadInt32();
+                m_BlocksInfo = new List<StorageBlock>();
+                for (int i = 0; i < blocksInfoCount; i++)
+                {
+                    m_BlocksInfo.Add(new StorageBlock
+                    {
+                        uncompressedSize = blocksInfoReader.ReadUInt32(),
+                        compressedSize = blocksInfoReader.ReadUInt32(),
+                        flags = (StorageBlockFlags)blocksInfoReader.ReadUInt16()
+                    });
+                }
+
+                var nodesCount = blocksInfoReader.ReadInt32();
+                m_DirectoryInfo = new List<Node>();
+                for (int i = 0; i < nodesCount; i++)
+                {
+                    m_DirectoryInfo.Add(new Node
+                    {
+                        offset = blocksInfoReader.ReadInt64(),
+                        size = blocksInfoReader.ReadInt64(),
+                        flags = blocksInfoReader.ReadUInt32(),
+                        path = blocksInfoReader.ReadStringToNull()
+                    });
+                }
+            }
+            if ((m_Header.flags & ArchiveFlags.BlockInfoNeedPaddingAtStart) != 0)
+                reader.AlignStream(16);
+        }
+
+        public void ReadBlocksInfoAndDirectory(EndianBinaryReader reader)
+        {
+            ReadBlocksInfoAndDirectory(reader, null);
+        }
+
+        public void ReadBlocks(EndianBinaryReader reader, Stream blocksStream)
+        {
+            foreach (var blockInfo in m_BlocksInfo)
+            {
+                var compressionType = (CompressionType)(blockInfo.flags & StorageBlockFlags.CompressionTypeMask);
+                switch (compressionType)
+                {
+                    case CompressionType.None:
+                        reader.BaseStream.CopyTo(blocksStream, blockInfo.compressedSize);
+                        break;
+                    case CompressionType.Lzma:
+                        SevenZipHelper.StreamDecompress(reader.BaseStream, blocksStream, blockInfo.compressedSize, blockInfo.uncompressedSize);
+                        break;
+                    case CompressionType.Lz4:
+                    case CompressionType.Lz4HC:
+                        var compressedSize = (int)blockInfo.compressedSize;
+                        var uncompressedSize = (int)blockInfo.uncompressedSize;
+                        var compressedBytes = BigArrayPool<byte>.Shared.Rent(compressedSize);
+                        var uncompressedBytes = BigArrayPool<byte>.Shared.Rent(uncompressedSize);
+                        reader.BaseStream.CheckedRead(compressedBytes, 0, compressedSize);
+                        var numWrite = LZ4Codec.Decode(compressedBytes, 0, compressedSize, uncompressedBytes, 0, uncompressedSize);
+                        if (numWrite != uncompressedSize)
+                            throw new IOException($"Lz4 decompression error, write {numWrite} bytes but expected {uncompressedSize} bytes");
+                        blocksStream.Write(uncompressedBytes, 0, uncompressedSize);
+                        BigArrayPool<byte>.Shared.Return(compressedBytes);
+                        BigArrayPool<byte>.Shared.Return(uncompressedBytes);
+                        break;
+                    default:
+                        throw new IOException($"Unsupported compression type {compressionType}");
+                }
+            }
+            blocksStream.Position = 0;
+        }
+
         public static List<StorageBlock> FilterBlocks(List<StorageBlock> blocks, Node dirInfo)
         {
             var filtered = new List<StorageBlock>(); long targetSize = dirInfo.size; long accumulated = 0; foreach (var block in blocks)
@@ -528,6 +688,8 @@ FilterBlocksWithRemaining(List<StorageBlock> blocks, Node dirInfo)
             {
                 var fileInfoHeaderSize = reader.ReadUInt32();
             }
+            if (m_Header.size > reader.Length)
+                throw new InvalidDataException("Invalid bundle size.");
             reader.Position = m_Header.size;
         }
 
@@ -719,7 +881,7 @@ FilterBlocksWithRemaining(List<StorageBlock> blocks, Node dirInfo)
                 // A concatenated UnityFS member's footer belongs to that member, not the enclosing file.
                 long end = reader.BaseStream is OffsetStream && m_Header.signature == "UnityFS" && m_Header.size > 0
                     ? m_Header.size : reader.Length;
-                if (end > reader.Length || end - position < m_Header.compressedBlocksInfoSize)
+                if (end > reader.Length || m_Header.compressedBlocksInfoSize > int.MaxValue || end - position < m_Header.compressedBlocksInfoSize)
                     throw new InvalidDataException("Invalid bundle footer range.");
                 reader.Position = end - m_Header.compressedBlocksInfoSize;
                 blocksInfoBytes = reader.ReadBytes((int)m_Header.compressedBlocksInfoSize);
@@ -727,11 +889,14 @@ FilterBlocksWithRemaining(List<StorageBlock> blocks, Node dirInfo)
             }
             else //0x40 BlocksAndDirectoryInfoCombined
             {
+                if (m_Header.compressedBlocksInfoSize > int.MaxValue || m_Header.compressedBlocksInfoSize > reader.Length - reader.Position)
+                    throw new InvalidDataException("Invalid bundle blocks info size.");
                 blocksInfoBytes = reader.ReadBytes((int)m_Header.compressedBlocksInfoSize);
             }
             MemoryStream blocksInfoUncompresseddStream;
             var blocksInfoBytesSpan = blocksInfoBytes.AsSpan(0, (int)m_Header.compressedBlocksInfoSize);
             var uncompressedSize = m_Header.uncompressedBlocksInfoSize;
+            if (uncompressedSize > int.MaxValue) throw new InvalidDataException("Invalid bundle blocks info size.");
             var compressionType = (CompressionType)(m_Header.flags & ArchiveFlags.CompressionTypeMask);
 
             Logger.Verbose($"BlockInfo compression type: {compressionType}");

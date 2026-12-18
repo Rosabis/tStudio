@@ -918,6 +918,12 @@ namespace AssetStudio
                             ClassIDType.Transform when ClassIDType.Transform.CanParse() => new Transform(objectReader),
                             ClassIDType.VideoClip when ClassIDType.VideoClip.CanParse() => new VideoClip(objectReader),
                             ClassIDType.ResourceManager when ClassIDType.ResourceManager.CanParse() => new ResourceManager(objectReader),
+                            ClassIDType.PrefabInstance when ClassIDType.PrefabInstance.CanParse() => new PrefabInstance(objectReader),
+                            ClassIDType.Tilemap when ClassIDType.Tilemap.CanParse() => new Tilemap(objectReader),
+                            ClassIDType.Grid when ClassIDType.Grid.CanParse() => new Grid(objectReader),
+                            ClassIDType.VFXManager when ClassIDType.VFXManager.CanParse() => new VFXManager(objectReader),
+                            ClassIDType.VisualEffect when ClassIDType.VisualEffect.CanParse() => new VisualEffect(objectReader),
+                            ClassIDType.VisualEffectAsset when ClassIDType.VisualEffectAsset.CanParse() => new VisualEffectAsset(objectReader),
                             _ => new Object(objectReader),
                         };
                         assetsFile.AddObject(obj);

@@ -31,6 +31,67 @@ internal sealed class ExportChecks : IImported
         if (ExportPaths.Extract(extraction, files) != 1 || File.Exists(Path.Combine(temp, "sample.bin")) ||
             File.ReadAllBytes(Path.Combine(extraction, "_", "sample.bin"))[0] != 1 || ExportPaths.FileName("CON.txt") == "CON.txt")
             throw new Exception("Archive output escaped its directory or overwrote data");
+        var unnamed = new List<StreamFile> { new() { path = null, stream = new MemoryStream(new byte[] { 3 }) } };
+        if (ExportPaths.Extract(Path.Combine(temp, "unnamed"), unnamed) != 0 || Directory.Exists(Path.Combine(temp, "unnamed")))
+            throw new Exception("Archive entry without a path was extracted");
+        string resource = Path.Combine(temp, "resource.bin");
+        File.WriteAllBytes(resource, new byte[20]);
+        using (var resourceStream = new BinaryReader(new MemoryStream("0123456789"u8.ToArray())))
+            new ResourceReader(resourceStream, 2, 4).WriteData(resource);
+        if (!File.ReadAllBytes(resource).AsSpan().SequenceEqual("2345"u8))
+            throw new Exception("Resource export did not truncate or copy the exact range");
+        string manifestFolder = Path.Combine(temp, "nested", "manifest");
+        ExportManifest.Write(manifestFolder, ExportListType.JSON, Array.Empty<ExportManifest>());
+        if (!File.Exists(Path.Combine(manifestFolder, "assets.json")))
+            throw new Exception("Manifest folder was not created");
+        var treeNodes = new List<TypeTreeNode>
+        {
+            new("Base", "Base", 0, false),
+            new("int", "m_Count", 1, false),
+            new("string", "m_Name", 1, false),
+            new("vector", "m_Items", 1, false),
+            new("Array", "Array", 2, true),
+            new("int", "size", 3, false),
+            new("Item", "data", 3, false),
+            new("float", "m_X", 4, false),
+            new("float", "m_Y", 4, false),
+            new("map", "m_Map", 1, false),
+            new("Array", "Array", 2, true),
+            new("int", "size", 3, false),
+            new("pair", "data", 3, false),
+            new("int", "key", 4, false),
+            new("string", "value", 4, false),
+            new("TypelessData", "m_Raw", 1, false),
+            new("int", "size", 2, false),
+            new("UInt8", "data", 2, false)
+        };
+        var tree = new TypeTree { m_Nodes = treeNodes };
+        var treeValue = new OrderedDictionary
+        {
+            ["m_Count"] = 42,
+            ["m_Name"] = "hello",
+            ["m_Items"] = new List<object> { new OrderedDictionary { ["m_X"] = 1.5f, ["m_Y"] = -2.25f } },
+            ["m_Map"] = new List<KeyValuePair<object, object>> { new(7, "seven"), new(8, "eight") },
+            ["m_Raw"] = new byte[] { 1, 2, 3 }
+        };
+        using var encoded = new MemoryStream();
+        using (var treeWriter = new BinaryWriter(encoded, System.Text.Encoding.UTF8, true))
+            TypeTreeHelper.WriteType(treeValue, tree, treeWriter);
+        long encodedLength = encoded.Length;
+        encoded.Position = 0;
+        var treeFile = (SerializedFile)RuntimeHelpers.GetUninitializedObject(typeof(SerializedFile));
+        treeFile.header = new SerializedFileHeader();
+        treeFile.version = new[] { 2018, 4, 0, 0 };
+        using var treeStream = new EndianBinaryReader(encoded, EndianType.LittleEndian, true);
+        var treeReader = new ObjectReader(treeStream, treeFile,
+            new ObjectInfo { byteStart = 0, byteSize = (uint)encodedLength, m_PathID = 1 }, GameManager.GetGame(GameType.Normal));
+        var roundtrip = TypeTreeHelper.ReadType(tree, treeReader);
+        var roundtripItems = (List<object>)roundtrip["m_Items"];
+        var roundtripMap = (List<KeyValuePair<object, object>>)roundtrip["m_Map"];
+        if ((int)roundtrip["m_Count"] != 42 || (string)roundtrip["m_Name"] != "hello" || roundtripItems.Count != 1 ||
+            (float)((OrderedDictionary)roundtripItems[0])["m_Y"] != -2.25f || (string)roundtripMap[1].Value != "eight" ||
+            !((byte[])roundtrip["m_Raw"]).AsSpan().SequenceEqual(new byte[] { 1, 2, 3 }) || encoded.Position != encodedLength)
+            throw new Exception("TypeTree binary write/read roundtrip mismatch");
         using var colors = new Bitmap(1, 1);
         using var mask = new Bitmap(2, 1);
         colors[0, 0] = new Bgra32(12, 34, 56, 255);

@@ -1,4 +1,6 @@
-﻿using System.IO;
+﻿using System;
+using System.Diagnostics;
+using System.IO;
 
 namespace AssetStudio
 {
@@ -43,6 +45,51 @@ namespace AssetStudio
                     stream.WriteByte(0);
                 }
             }
+        }
+
+        public static void AlignStream(this Stream stream, int alignment, bool write)
+        {
+            var pos = stream.Position;
+            var mod = pos % alignment;
+            if (mod == 0)
+                return;
+            var rem = (int)(alignment - mod);
+            if (write)
+            {
+                stream.Write(new byte[rem]);
+            }
+            else
+            {
+                stream.Position += rem;
+            }
+        }
+
+        public static bool CheckedRead(this Stream stream, Span<byte> data)
+        {
+            var read = stream.Read(data);
+            Debug.Assert(read == data.Length, "read == data.Length");
+            return read == data.Length;
+        }
+
+        public static bool CheckedRead(this Stream stream, byte[] data, int index, int count)
+        {
+            var read = stream.Read(data, index, count);
+            Debug.Assert(read == count, "read == count");
+            return read == count;
+        }
+
+        public static bool CheckedRead(this System.IO.BinaryReader reader, Span<byte> data)
+        {
+            var read = reader.Read(data);
+            Debug.Assert(read == data.Length, "read == data.Length");
+            return read == data.Length;
+        }
+
+        public static bool CheckedRead(this System.IO.BinaryReader reader, byte[] data, int index, int count)
+        {
+            var read = reader.Read(data, index, count);
+            Debug.Assert(read == count, "read == count");
+            return read == count;
         }
     }
 }

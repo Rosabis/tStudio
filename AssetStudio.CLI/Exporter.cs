@@ -22,7 +22,7 @@ namespace AssetStudio.CLI
                     return false;
                 using (image)
                 {
-                    using (var file = File.OpenWrite(exportFullPath))
+                    using (var file = File.Create(exportFullPath))
                     {
                         image.WriteToStream(file, type);
                     }
@@ -310,7 +310,7 @@ namespace AssetStudio.CLI
             {
                 using (image)
                 {
-                    using (var file = File.OpenWrite(exportFullPath))
+                    using (var file = File.Create(exportFullPath))
                     {
                         image.WriteToStream(file, type);
                     }

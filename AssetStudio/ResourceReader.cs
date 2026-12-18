@@ -106,12 +106,21 @@ namespace AssetStudio
 
         public void WriteData(string path)
         {
+            if (size < 0) throw new ArgumentOutOfRangeException(nameof(size));
             var binaryReader = GetReader();
             using var range = needSearch ? binaryReader : null;
             if (range == null) binaryReader.BaseStream.Position = offset;
-            using (var writer = File.OpenWrite(path))
+            using (var writer = new FileStream(path, FileMode.Create, FileAccess.Write))
             {
-                binaryReader.BaseStream.CopyTo(writer, size);
+                var buffer = new byte[81920];
+                long left = size;
+                while (left > 0)
+                {
+                    int read = binaryReader.Read(buffer, 0, (int)Math.Min(buffer.Length, left));
+                    if (read == 0) throw new EndOfStreamException("Truncated resource data.");
+                    writer.Write(buffer, 0, read);
+                    left -= read;
+                }
             }
         }
     }

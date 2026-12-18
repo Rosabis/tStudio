@@ -27,6 +27,7 @@ public static class ExportPaths
 
     private static string Under(string root, string relative)
     {
+        if (string.IsNullOrEmpty(relative)) return root;
         string path = root;
         foreach (var part in relative.Split(new[] { '/', '\\' }, StringSplitOptions.RemoveEmptyEntries))
         {

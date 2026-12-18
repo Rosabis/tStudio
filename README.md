@@ -16,6 +16,8 @@ ________________________________________________________________________________
 - Asset search supports regular expressions by default. Use `text:test[1]` for literal text, `-regex:icon|thumbnail` to exclude matches, or `query:type=Texture2D;width=2048;format=ASTC;-name=icon` to combine conditions. Supported fields: `name`, `type`, `source`, `container`, `id`, `format`, `width`, `height`, `minsize` and `maxsize` (bytes). Negative PathIDs such as `-42` remain searchable.
 - **Export → Structured + JSON/XML** creates a separate directory with a manifest and one subdirectory per asset under `things/`. The manifest includes source paths, object IDs, relative directories and export status. Review paths before sharing it.
 - Switch texture layout conversion is experimental. It requires platform metadata and a supported format; it only converts the base mip for preview and image export. Raw exports retain the original layout.
+- **Export → Arknights character art / Spine** follows the Spine skeleton → atlas → material/texture chain, plus battle `Front`/`Back` faces and `illust_` characters, writing atlas/skeleton JSON and combined `_MainTex`/`_AlphaTex` images. **Export → Scene lightmaps** writes renderer metadata (`renderers.json`) and referenced lightmap images. Both are heuristic: the field names come from known Arknights layouts, not a maintained game schema. Unity 6 `SkinnedMeshRenderer` uses a best-effort two-layout detector (root-bone-first vs bones-first) with TypeTree guidance.
+- HPF archives are supported on Windows via the bundled closed-source `HpfSys` native DLL (File → Extract HPF / Extract HPF folder, or drag a `.hpf` file onto the window). The DLL is Windows x86-64 only; no HPF algorithm source is distributed. Concatenated UnityFS `.wmv` bundles are handled as multiple bundles. The game-specific file loaders from the lukefz fork, including their bundled game keys, are built in and auto-detected; use them only with assets you are licensed to process. Loading user-selected plugins and installing Lua decompilers remain explicit opt-in operations.
 
 ### Working with the C# build
 
@@ -43,7 +45,7 @@ Use `--names` and `--containers` for regex filters. Use `--group_assets` for ord
 
 ### Scope of the port
 
-This is the Windows C# application. The Rust desktop rewrite and its other operating systems are not part of this build. The Windows checks use generated fixtures; they are not evidence of compatibility with every game update, full localization, native audio playback, GPU rendering, or third-party plugins. The separate HPF native runtime, game-specific secret material and proprietary loader packs are not shipped by this port.
+This is the Windows C# application. The Rust desktop rewrite and its other operating systems are not part of this build. The Windows checks use generated fixtures; they are not evidence of compatibility with every game update, full localization, native audio playback, GPU rendering, or third-party plugins. The HPF native runtime (`HpfSys.dll`) and the game-specific loaders and keys from the lukefz fork are shipped by this port for Windows; compatibility with every game update is not guaranteed.
 _____________________________________________________________________________________________________________________________
 NOTES:
 ```

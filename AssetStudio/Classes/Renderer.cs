@@ -142,7 +142,7 @@ namespace AssetStudio
                         var m_SmallMeshCulling = reader.ReadByte();
                     }
              
-                    if (HasUnity6Field("m_ForceMeshLod", reader.Game.Type == GameType.DBLegends || version[0] > 6000 || version.Length > 1 && version[1] >= 3))
+                    if (HasUnity6Field("m_ForceMeshLod"))
                     {
                         reader.AlignStream();
                         var m_ForceMeshLod = reader.ReadInt16();
