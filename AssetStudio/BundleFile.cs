@@ -878,9 +878,8 @@ FilterBlocksWithRemaining(List<StorageBlock> blocks, Node dirInfo)
             if ((m_Header.flags & ArchiveFlags.BlocksInfoAtTheEnd) != 0) //kArchiveBlocksInfoAtTheEnd
             {
                 var position = reader.Position;
-                // A concatenated UnityFS member's footer belongs to that member, not the enclosing file.
-                long end = reader.BaseStream is OffsetStream && m_Header.signature == "UnityFS" && m_Header.size > 0
-                    ? m_Header.size : reader.Length;
+                // The UnityFS footer ends at the declared member boundary, even in a standalone stream.
+                long end = m_Header.signature == "UnityFS" && m_Header.size > 0 ? m_Header.size : reader.Length;
                 if (end > reader.Length || m_Header.compressedBlocksInfoSize > int.MaxValue || end - position < m_Header.compressedBlocksInfoSize)
                     throw new InvalidDataException("Invalid bundle footer range.");
                 reader.Position = end - m_Header.compressedBlocksInfoSize;
