@@ -11,6 +11,39 @@ namespace AssetStudio
         public AABB m_AABB;
         public bool m_DirtyAABB;
 
+        private static bool MatchesLayout(ObjectReader reader, long end, bool rootFirst)
+        {
+            long start = reader.Position;
+            bool ReadPointer()
+            {
+                if (end - reader.Position < 12) return false;
+                int file = reader.ReadInt32();
+                reader.Position += 8;
+                return file >= -1 && file <= reader.assetsFile.m_Externals.Count;
+            }
+            try
+            {
+                if (rootFirst && !ReadPointer()) return false;
+                if (end - reader.Position < 4) return false;
+                int count = reader.ReadInt32();
+                if (count < 0 || count > 10000) return false;
+                for (int i = 0; i < count; i++)
+                    if (!ReadPointer()) return false;
+                if (rootFirst) return true;
+                if (end - reader.Position < 4) return false;
+                int weights = reader.ReadInt32();
+                // Root pointer, bounding box, and padded dirty flag occupy 40 bytes.
+                if (weights < 0 || weights > 100000 || end - reader.Position != weights * 4L + 40)
+                    return false;
+                reader.Position += weights * 4L;
+                return ReadPointer();
+            }
+            finally
+            {
+                reader.Position = start;
+            }
+        }
+
         public SkinnedMeshRenderer(ObjectReader reader) : base(reader)
         {
             int m_Quality = reader.ReadInt32();
@@ -25,12 +58,31 @@ namespace AssetStudio
 
             m_Mesh = new PPtr<Mesh>(reader);
 
+            bool unity6 = version[0] >= 6000 && !reader.Game.Type.IsZZZ() && !reader.Game.Type.IsGIGroup();
+            long end = reader.byteStart + reader.byteSize;
+            var nodes = reader.serializedType?.m_Type?.m_Nodes;
+            int rootIndex = nodes?.FindIndex(n => n.m_Level == 1 && n.m_Name == "m_RootBone") ?? -1;
+            int bonesIndex = nodes?.FindIndex(n => n.m_Level == 1 && n.m_Name == "m_Bones") ?? -1;
+            bool rootFirst = rootIndex >= 0 && rootIndex < bonesIndex;
+            if (unity6 && (rootFirst || !MatchesLayout(reader, end, false)))
+            {
+                if (!MatchesLayout(reader, end, true))
+                    throw new System.IO.InvalidDataException("Invalid Unity 6 skinned mesh layout");
+                m_RootBone = new PPtr<Transform>(reader);
+            }
             var numBones = reader.ReadInt32();
 
             m_Bones = new List<PPtr<Transform>>();
             for (int b = 0; b < numBones; b++)
             {
                 m_Bones.Add(new PPtr<Transform>(reader));
+            }
+
+            if (unity6 && m_RootBone != null)
+            {
+                m_BlendShapeWeights = System.Array.Empty<float>();
+                reader.Position = end; // Root-first variants have an undocumented tail.
+                return;
             }
 
             //ported from ZZZ_Studio
@@ -44,7 +96,7 @@ namespace AssetStudio
                 m_BlendShapeWeights = reader.ReadSingleArray();
             }
 
-            if (reader.Game.Type.IsGIGroup() || reader.Game.Type.IsZZZ())
+            if (unity6 || reader.Game.Type.IsGIGroup() || reader.Game.Type.IsZZZ())
             {
                 m_RootBone = new PPtr<Transform>(reader);
                 m_AABB = new AABB(reader);

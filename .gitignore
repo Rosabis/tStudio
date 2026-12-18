@@ -20,6 +20,9 @@
 [Rr]eleases/
 x64/
 x86/
+# Required prebuilt runtime libraries, not MSBuild output.
+!/AssetStudio.GUI/Libraries/x64/
+!/AssetStudio.GUI/Libraries/x86/
 [Aa][Rr][Mm]/
 [Aa][Rr][Mm]64/
 bld/

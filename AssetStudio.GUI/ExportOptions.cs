@@ -18,6 +18,9 @@ namespace AssetStudio.GUI
         public ExportOptions()
         {
             InitializeComponent();
+            MainForm.LocalizeWindow(this);
+            if (ThemeManager.CurrentTheme == AppTheme.Dark)
+                ThemeManager.Apply(this, AppTheme.Dark);
             assetGroupOptions.SelectedIndex = Properties.Settings.Default.assetGroupOption;
             restoreExtensionName.Checked = Properties.Settings.Default.restoreExtensionName;
             converttexture.Checked = Properties.Settings.Default.convertTexture;
@@ -64,6 +67,9 @@ namespace AssetStudio.GUI
                 }
             }
 
+            TypeFlags.AddStructuredTypes(types);
+            foreach (var type in TypeFlags.StructuredTypes)
+                typesComboBox.Items.Add(type);
             typesComboBox.SelectedIndex = 0;
             uvsComboBox.SelectedIndex = 0;
         }

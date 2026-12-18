@@ -603,6 +603,10 @@ namespace AssetStudio
                                 asset.Name = objectReader.ReadAlignedString();
                                 exportable = true;
                                 break;
+                            case var structured when System.Array.IndexOf(TypeFlags.StructuredTypes, structured) >= 0 && structured.CanExport():
+                                asset.Name = $"{structured} #{objectReader.m_PathID}";
+                                exportable = true;
+                                break;
                             default:
                                 asset.Name = objectReader.type.ToString();
                                 exportable = !Minimal;

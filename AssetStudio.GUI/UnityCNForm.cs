@@ -10,6 +10,9 @@ namespace AssetStudio.GUI
         public UnityCNForm()
         {
             InitializeComponent();
+            MainForm.LocalizeWindow(this);
+            if (ThemeManager.CurrentTheme == AppTheme.Dark)
+                ThemeManager.Apply(this, AppTheme.Dark);
 
             var keys = UnityCNManager.GetEntries();
 

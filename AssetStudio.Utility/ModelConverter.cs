@@ -6,7 +6,7 @@ using System.Linq;
 using System.Text;
 namespace AssetStudio
 {
-    public class ModelConverter : IImported
+    public partial class ModelConverter : IImported
     {
         public ImportedFrame RootFrame { get; protected set; }
         public List<ImportedMesh> MeshList { get; protected set; } = new List<ImportedMesh>();
@@ -922,20 +922,26 @@ namespace AssetStudio
                 }
             }
 
-            //TODO combine mesh
             if (combine)
             {
-                meshR.m_GameObject.TryGet(out var m_GameObject);
-                var frame = RootFrame.FindChild(m_GameObject.m_Name);
-                if (frame != null)
+                // Undo static batching on the vertices without moving sibling frames.
+                var mirrorX = Matrix4x4.Scale(new Vector3(-1, 1, 1));
+                var worldMatrix = mirrorX * GetTransformWorldMatrix(m_GameObject2.m_Transform) * mirrorX;
+                if (Matrix4x4.TryInvert(worldMatrix, out var worldToLocal))
                 {
-                    frame.LocalPosition = RootFrame.LocalPosition;
-                    frame.LocalRotation = RootFrame.LocalRotation;
-                    while (frame.Parent != null)
+                    var normalMatrix = worldMatrix.Transpose(); // inverse-transpose of worldToLocal
+                    foreach (var vertex in iMesh.VertexList)
                     {
-                        frame = frame.Parent;
-                        frame.LocalPosition = RootFrame.LocalPosition;
-                        frame.LocalRotation = RootFrame.LocalRotation;
+                        vertex.Vertex = worldToLocal.MultiplyPoint3x4(vertex.Vertex);
+                        if (iMesh.hasNormal)
+                        {
+                            vertex.Normal = SafeNormalize(normalMatrix.MultiplyVector(vertex.Normal));
+                        }
+                        if (iMesh.hasTangent)
+                        {
+                            var t = SafeNormalize(worldToLocal.MultiplyVector(new Vector3(vertex.Tangent.X, vertex.Tangent.Y, vertex.Tangent.Z)));
+                            vertex.Tangent = new Vector4(t.X, t.Y, t.Z, vertex.Tangent.W);
+                        }
                     }
                 }
             }
@@ -1086,6 +1092,7 @@ namespace AssetStudio
                         dest = 1;
 
                     texture.Dest = dest;
+                    texture.PropertyName = texEnv.Key;
 
                     var ext = $".{options.imageFormat.ToString().ToLower()}";
                     if (textureNameDictionary.TryGetValue(m_Texture2D, out var textureName))
@@ -1146,6 +1153,7 @@ namespace AssetStudio
 
         private void ConvertAnimations()
         {
+            FixSkinBindPoses();
             foreach (var animationClip in animationClipHashSet)
             {
                 var iAnim = new ImportedKeyframedAnimation();

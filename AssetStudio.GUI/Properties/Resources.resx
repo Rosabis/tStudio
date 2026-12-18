@@ -121,6 +121,11 @@
     <value>#version 140
 
 in vec3 normal;
+in vec2 uv;
+uniform sampler2D albedo;
+uniform vec4 tint;
+uniform vec4 uvTransform;
+uniform bool textured;
 
 out vec4 outputColor;
 
@@ -134,7 +139,13 @@ void main()
 	vec3 color = nDotProduct * vec3(1, 0.957, 0.839) / 3.14159;
 	color += vec3(0.779, 0.716, 0.453) * ContributionWeights.y;
 	color += vec3(0.368, 0.477, 0.735) * ContributionWeights.x;
-	outputColor = vec4(sqrt(color), 1);
+	vec4 base = tint;
+	if (textured) {
+		vec2 coord = uv * uvTransform.xy + uvTransform.zw;
+		base *= texture(albedo, vec2(coord.x, 1.0 - coord.y));
+		if (base.a &lt; 0.01) discard;
+	}
+	outputColor = vec4(sqrt(color) * base.rgb, base.a);
 }</value>
   </data>
   <data name="fsBlack" xml:space="preserve">
@@ -168,6 +179,8 @@ void main()
 in vec3 vertexPosition;
 in vec3 normalDirection;
 in vec4 vertexColor;
+in vec3 textureUV;
+out vec2 uv;
 uniform mat4 modelMatrix;
 uniform mat4 viewMatrix;
 uniform mat4 projMatrix;
@@ -178,7 +191,8 @@ out vec4 color;
 void main()
 {
 	gl_Position = projMatrix * viewMatrix * modelMatrix * vec4(vertexPosition, 1.0);
-	normal = normalDirection;
+	normal = mat3(viewMatrix) * normalDirection;
+	uv = textureUV.xy;
 	color = vertexColor; 
 }</value>
   </data>

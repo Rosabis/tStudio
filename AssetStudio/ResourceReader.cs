@@ -15,6 +15,7 @@ namespace AssetStudio
 
         public int Size => (int)size;
         public int Offset => (int)offset;
+        internal long Start => offset;
 
         public ResourceReader(string path, SerializedFile assetsFile, long offset, long size)
         {
@@ -82,44 +83,32 @@ namespace AssetStudio
 
         public byte[] GetData()
         {
-            var binaryReader = GetReader();
-            if (AssetsHelper.onDemand)//it is new stream each time
-            {
-
-            }
-            else
-            {
-
-                //reader.BaseStream.Position -= 64;
-                binaryReader.BaseStream.Position = offset;
-            }
-            return binaryReader.ReadBytes((int)size);
+            var bytes = new byte[checked((int)size)];
+            GetData(bytes);
+            return bytes;
         }
 
         public void GetData(byte[] buff)
         {
-            var binaryReader = GetReader();
-            string name= "normal";
-            if (AssetsHelper.onDemand)//it is new stream each time
+            if (size < 0 || size > buff.Length) throw new ArgumentOutOfRangeException(nameof(buff));
+            var source = GetReader();
+            // Only a fresh range stream is already positioned at the requested offset.
+            using var range = needSearch ? source : null;
+            if (range == null) source.BaseStream.Position = offset;
+            int read = 0;
+            while (read < size)
             {
-                //binaryReader.BaseStream.Position = offset;
-                name = "onDemand";
-
+                int count = source.Read(buff, read, (int)size - read);
+                if (count == 0) throw new EndOfStreamException("Truncated resource data.");
+                read += count;
             }
-            else
-            {
-
-                //reader.BaseStream.Position -= 64;
-                binaryReader.BaseStream.Position = offset;
-            }
-            binaryReader.Read(buff, 0, (int)size);
-            //File.WriteAllBytes($"{name}_resSgf2.bin", buff);
         }
 
         public void WriteData(string path)
         {
             var binaryReader = GetReader();
-            binaryReader.BaseStream.Position = offset;
+            using var range = needSearch ? binaryReader : null;
+            if (range == null) binaryReader.BaseStream.Position = offset;
             using (var writer = File.OpenWrite(path))
             {
                 binaryReader.BaseStream.CopyTo(writer, size);

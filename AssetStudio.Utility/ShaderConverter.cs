@@ -27,7 +27,7 @@ namespace AssetStudio
                 using (var blobReader = new EndianBinaryReader(new MemoryStream(decompressedBytes), EndianType.LittleEndian))
                 {
                     var program = new ShaderProgram(blobReader, shader);
-                    program.Read(blobReader, 0);
+                    program.SetSegment(0, decompressedBytes);
                     return header + program.Export(Encoding.UTF8.GetString(shader.m_Script));
                 }
             }
@@ -70,7 +70,7 @@ namespace AssetStudio
                         {
                             shaderPrograms[i] = new ShaderProgram(blobReader, shader);
                         }
-                        shaderPrograms[i].Read(blobReader, j);
+                        shaderPrograms[i].SetSegment(j, decompressedBytes);
                     }
                 }
             }
@@ -92,12 +92,12 @@ namespace AssetStudio
 
             if (!string.IsNullOrEmpty(m_ParsedForm.m_FallbackName))
             {
-                sb.Append($"Fallback \"{m_ParsedForm.m_FallbackName}\"\n");
+                sb.Append($"  Fallback \"{m_ParsedForm.m_FallbackName}\"\n");
             }
 
             if (!string.IsNullOrEmpty(m_ParsedForm.m_CustomEditorName))
             {
-                sb.Append($"CustomEditor \"{m_ParsedForm.m_CustomEditorName}\"\n");
+                sb.Append($"  CustomEditor \"{m_ParsedForm.m_CustomEditorName}\"\n");
             }
 
             sb.Append("}");
@@ -107,19 +107,19 @@ namespace AssetStudio
         private static string ConvertSerializedSubShader(SerializedSubShader m_SubShader, ShaderCompilerPlatform[] platforms, ShaderProgram[] shaderPrograms)
         {
             var sb = new StringBuilder();
-            sb.Append("SubShader {\n");
+            sb.Append("  SubShader {\n");
             if (m_SubShader.m_LOD != 0)
             {
-                sb.Append($" LOD {m_SubShader.m_LOD}\n");
+                sb.Append($"    LOD {m_SubShader.m_LOD}\n");
             }
 
-            sb.Append(ConvertSerializedTagMap(m_SubShader.m_Tags, 1));
+            sb.Append(ConvertSerializedTagMap(m_SubShader.m_Tags, 4));
 
             foreach (var m_Passe in m_SubShader.m_Passes)
             {
                 sb.Append(ConvertSerializedPass(m_Passe, platforms, shaderPrograms));
             }
-            sb.Append("}\n");
+            sb.Append("  }\n");
             return sb.ToString();
         }
 
@@ -129,13 +129,13 @@ namespace AssetStudio
             switch (m_Passe.m_Type)
             {
                 case PassType.Normal:
-                    sb.Append(" Pass ");
+                    sb.Append("    Pass ");
                     break;
                 case PassType.Use:
-                    sb.Append(" UsePass ");
+                    sb.Append("    UsePass ");
                     break;
                 case PassType.Grab:
-                    sb.Append(" GrabPass ");
+                    sb.Append("    GrabPass ");
                     break;
             }
             if (m_Passe.m_Type == PassType.Use)
@@ -150,7 +150,7 @@ namespace AssetStudio
                 {
                     if (!string.IsNullOrEmpty(m_Passe.m_TextureName))
                     {
-                        sb.Append($"  \"{m_Passe.m_TextureName}\"\n");
+                        sb.Append($"      \"{m_Passe.m_TextureName}\"\n");
                     }
                 }
                 else
@@ -159,47 +159,47 @@ namespace AssetStudio
 
                     if (m_Passe.progVertex.m_SubPrograms.Count > 0)
                     {
-                        sb.Append("Program \"vp\" {\n");
+                        sb.Append("      Program \"vp\" {\n");
                         sb.Append(ConvertSerializedSubPrograms(m_Passe.progVertex.m_SubPrograms, platforms, shaderPrograms));
-                        sb.Append("}\n");
+                        sb.Append("      }\n");
                     }
 
                     if (m_Passe.progFragment.m_SubPrograms.Count > 0)
                     {
-                        sb.Append("Program \"fp\" {\n");
+                        sb.Append("      Program \"fp\" {\n");
                         sb.Append(ConvertSerializedSubPrograms(m_Passe.progFragment.m_SubPrograms, platforms, shaderPrograms));
-                        sb.Append("}\n");
+                        sb.Append("      }\n");
                     }
 
                     if (m_Passe.progGeometry.m_SubPrograms.Count > 0)
                     {
-                        sb.Append("Program \"gp\" {\n");
+                        sb.Append("      Program \"gp\" {\n");
                         sb.Append(ConvertSerializedSubPrograms(m_Passe.progGeometry.m_SubPrograms, platforms, shaderPrograms));
-                        sb.Append("}\n");
+                        sb.Append("      }\n");
                     }
 
                     if (m_Passe.progHull.m_SubPrograms.Count > 0)
                     {
-                        sb.Append("Program \"hp\" {\n");
+                        sb.Append("      Program \"hp\" {\n");
                         sb.Append(ConvertSerializedSubPrograms(m_Passe.progHull.m_SubPrograms, platforms, shaderPrograms));
-                        sb.Append("}\n");
+                        sb.Append("      }\n");
                     }
 
                     if (m_Passe.progDomain.m_SubPrograms.Count > 0)
                     {
-                        sb.Append("Program \"dp\" {\n");
+                        sb.Append("      Program \"dp\" {\n");
                         sb.Append(ConvertSerializedSubPrograms(m_Passe.progDomain.m_SubPrograms, platforms, shaderPrograms));
-                        sb.Append("}\n");
+                        sb.Append("      }\n");
                     }
 
                     if (m_Passe.progRayTracing?.m_SubPrograms.Count > 0)
                     {
-                        sb.Append("Program \"rtp\" {\n");
+                        sb.Append("      Program \"rtp\" {\n");
                         sb.Append(ConvertSerializedSubPrograms(m_Passe.progRayTracing.m_SubPrograms, platforms, shaderPrograms));
-                        sb.Append("}\n");
+                        sb.Append("      }\n");
                     }
                 }
-                sb.Append("}\n");
+                sb.Append("    }\n");
             }
             return sb.ToString();
         }
@@ -222,14 +222,14 @@ namespace AssetStudio
                             var isTier = subPrograms.Count > 1;
                             foreach (var subProgram in subPrograms)
                             {
-                                sb.Append($"SubProgram \"{GetPlatformString(platform)} ");
+                                sb.Append($"        SubProgram \"{GetPlatformString(platform)} ");
                                 if (isTier)
                                 {
                                     sb.Append($"hw_tier{subProgram.m_ShaderHardwareTier:00} ");
                                 }
                                 sb.Append("\" {\n");
-                                sb.Append(shaderPrograms[i].m_SubPrograms[subProgram.m_BlobIndex].Export());
-                                sb.Append("\n}\n");
+                                sb.Append("          ").Append(shaderPrograms[i].GetSubProgram(subProgram.m_BlobIndex).Export());
+                                sb.Append("\n        }\n");
                             }
                             break;
                         }
@@ -244,30 +244,30 @@ namespace AssetStudio
             var sb = new StringBuilder();
             if (!string.IsNullOrEmpty(m_State.m_Name))
             {
-                sb.Append($"  Name \"{m_State.m_Name}\"\n");
+                sb.Append($"      Name \"{m_State.m_Name}\"\n");
             }
             if (m_State.m_LOD != 0)
             {
-                sb.Append($"  LOD {m_State.m_LOD}\n");
+                sb.Append($"      LOD {m_State.m_LOD}\n");
             }
 
-            sb.Append(ConvertSerializedTagMap(m_State.m_Tags, 2));
+            sb.Append(ConvertSerializedTagMap(m_State.m_Tags, 6));
 
             sb.Append(ConvertSerializedShaderRTBlendState(m_State.rtBlend, m_State.rtSeparateBlend));
 
             if (m_State.alphaToMask.val > 0f)
             {
-                sb.Append("  AlphaToMask On\n");
+                sb.Append("      AlphaToMask On\n");
             }
 
             if (m_State.zClip?.val != 1f) //ZClip On
             {
-                sb.Append("  ZClip Off\n");
+                sb.Append("      ZClip Off\n");
             }
 
             if (m_State.zTest.val != 4f) //ZTest LEqual
             {
-                sb.Append("  ZTest ");
+                sb.Append("      ZTest ");
                 switch (m_State.zTest.val) //enum CompareFunction
                 {
                     case 0f: //kFuncDisabled
@@ -301,12 +301,12 @@ namespace AssetStudio
 
             if (m_State.zWrite.val != 1f) //ZWrite On
             {
-                sb.Append("  ZWrite Off\n");
+                sb.Append("      ZWrite Off\n");
             }
 
             if (m_State.culling.val != 2f) //Cull Back
             {
-                sb.Append("  Cull ");
+                sb.Append("      Cull ");
                 switch (m_State.culling.val) //enum CullMode
                 {
                     case 0f: //kCullOff
@@ -321,7 +321,7 @@ namespace AssetStudio
 
             if (m_State.offsetFactor.val != 0f || m_State.offsetUnits.val != 0f)
             {
-                sb.Append($"  Offset {m_State.offsetFactor.val}, {m_State.offsetUnits.val}\n");
+                sb.Append($"      Offset {m_State.offsetFactor.val}, {m_State.offsetUnits.val}\n");
             }
 
             if (m_State.stencilRef.val != 0f ||
@@ -340,18 +340,18 @@ namespace AssetStudio
                 m_State.stencilOpBack.zFail.val != 0f ||
                 m_State.stencilOpBack.comp.val != 8f)
             {
-                sb.Append("  Stencil {\n");
+                sb.Append("      Stencil {\n");
                 if (m_State.stencilRef.val != 0f)
                 {
-                    sb.Append($"   Ref {m_State.stencilRef.val}\n");
+                    sb.Append($"        Ref {m_State.stencilRef.val}\n");
                 }
                 if (m_State.stencilReadMask.val != 255f)
                 {
-                    sb.Append($"   ReadMask {m_State.stencilReadMask.val}\n");
+                    sb.Append($"        ReadMask {m_State.stencilReadMask.val}\n");
                 }
                 if (m_State.stencilWriteMask.val != 255f)
                 {
-                    sb.Append($"   WriteMask {m_State.stencilWriteMask.val}\n");
+                    sb.Append($"        WriteMask {m_State.stencilWriteMask.val}\n");
                 }
                 if (m_State.stencilOp.pass.val != 0f ||
                     m_State.stencilOp.fail.val != 0f ||
@@ -374,7 +374,7 @@ namespace AssetStudio
                 {
                     sb.Append(ConvertSerializedStencilOp(m_State.stencilOpBack, "Back"));
                 }
-                sb.Append("  }\n");
+                sb.Append("      }\n");
             }
 
             if (m_State.fogMode != FogMode.Unknown ||
@@ -386,10 +386,10 @@ namespace AssetStudio
                 m_State.fogStart.val != 0f ||
                 m_State.fogEnd.val != 0f)
             {
-                sb.Append("  Fog {\n");
+                sb.Append("      Fog {\n");
                 if (m_State.fogMode != FogMode.Unknown)
                 {
-                    sb.Append("   Mode ");
+                    sb.Append("        Mode ");
                     switch (m_State.fogMode)
                     {
                         case FogMode.Disabled:
@@ -412,7 +412,7 @@ namespace AssetStudio
                     m_State.fogColor.z.val != 0f ||
                     m_State.fogColor.w.val != 0f)
                 {
-                    sb.AppendFormat("   Color ({0},{1},{2},{3})\n",
+                    sb.AppendFormat("        Color ({0},{1},{2},{3})\n",
                         m_State.fogColor.x.val.ToString(CultureInfo.InvariantCulture),
                         m_State.fogColor.y.val.ToString(CultureInfo.InvariantCulture),
                         m_State.fogColor.z.val.ToString(CultureInfo.InvariantCulture),
@@ -420,22 +420,22 @@ namespace AssetStudio
                 }
                 if (m_State.fogDensity.val != 0f)
                 {
-                    sb.Append($"   Density {m_State.fogDensity.val.ToString(CultureInfo.InvariantCulture)}\n");
+                    sb.Append($"        Density {m_State.fogDensity.val.ToString(CultureInfo.InvariantCulture)}\n");
                 }
                 if (m_State.fogStart.val != 0f ||
                     m_State.fogEnd.val != 0f)
                 {
-                    sb.Append($"   Range {m_State.fogStart.val.ToString(CultureInfo.InvariantCulture)}, {m_State.fogEnd.val.ToString(CultureInfo.InvariantCulture)}\n");
+                    sb.Append($"        Range {m_State.fogStart.val.ToString(CultureInfo.InvariantCulture)}, {m_State.fogEnd.val.ToString(CultureInfo.InvariantCulture)}\n");
                 }
-                sb.Append("  }\n");
+                sb.Append("      }\n");
             }
 
             if (m_State.lighting)
             {
-                sb.Append($"  Lighting {(m_State.lighting ? "On" : "Off")}\n");
+                sb.Append($"      Lighting {(m_State.lighting ? "On" : "Off")}\n");
             }
 
-            sb.Append($"  GpuProgramID {m_State.gpuProgramID}\n");
+            sb.Append($"      GpuProgramID {m_State.gpuProgramID}\n");
 
             return sb.ToString();
         }
@@ -443,10 +443,10 @@ namespace AssetStudio
         private static string ConvertSerializedStencilOp(SerializedStencilOp stencilOp, string suffix)
         {
             var sb = new StringBuilder();
-            sb.Append($"   Comp{suffix} {ConvertStencilComp(stencilOp.comp)}\n");
-            sb.Append($"   Pass{suffix} {ConvertStencilOp(stencilOp.pass)}\n");
-            sb.Append($"   Fail{suffix} {ConvertStencilOp(stencilOp.fail)}\n");
-            sb.Append($"   ZFail{suffix} {ConvertStencilOp(stencilOp.zFail)}\n");
+            sb.Append($"        Comp{suffix} {ConvertStencilComp(stencilOp.comp)}\n");
+            sb.Append($"        Pass{suffix} {ConvertStencilOp(stencilOp.pass)}\n");
+            sb.Append($"        Fail{suffix} {ConvertStencilOp(stencilOp.fail)}\n");
+            sb.Append($"        ZFail{suffix} {ConvertStencilOp(stencilOp.zFail)}\n");
             return sb.ToString();
         }
 
@@ -511,7 +511,7 @@ namespace AssetStudio
                     blend.srcBlendAlpha.val != 1f ||
                     blend.destBlendAlpha.val != 0f)
                 {
-                    sb.Append("  Blend ");
+                    sb.Append("      Blend ");
                     if (i != 0 || rtSeparateBlend)
                     {
                         sb.Append($"{i} ");
@@ -528,7 +528,7 @@ namespace AssetStudio
                 if (blend.blendOp.val != 0f ||
                     blend.blendOpAlpha.val != 0f)
                 {
-                    sb.Append("  BlendOp ");
+                    sb.Append("      BlendOp ");
                     if (i != 0 || rtSeparateBlend)
                     {
                         sb.Append($"{i} ");
@@ -544,7 +544,7 @@ namespace AssetStudio
                 var val = (int)blend.colMask.val;
                 if (val != 0xf)
                 {
-                    sb.Append("  ColorMask ");
+                    sb.Append("      ColorMask ");
                     if (val == 0)
                     {
                         sb.Append(0);
@@ -673,12 +673,12 @@ namespace AssetStudio
         private static string ConvertSerializedProperties(SerializedProperties m_PropInfo)
         {
             var sb = new StringBuilder();
-            sb.Append("Properties {\n");
+            sb.Append("  Properties {\n");
             foreach (var m_Prop in m_PropInfo.m_Props)
             {
-                sb.Append(ConvertSerializedProperty(m_Prop));
+                sb.Append("    ").Append(ConvertSerializedProperty(m_Prop));
             }
-            sb.Append("}\n");
+            sb.Append("  }\n");
             return sb.ToString();
         }
 
@@ -914,6 +914,9 @@ namespace AssetStudio
         public ShaderProgram(EndianBinaryReader reader, Shader shader)
         {
             var subProgramsCapacity = reader.ReadInt32();
+            int entrySize = shader.version[0] > 2019 || (shader.version[0] == 2019 && shader.version[1] >= 3) ? 12 : 8;
+            if (subProgramsCapacity < 0 || subProgramsCapacity > reader.Remaining / entrySize)
+                throw new InvalidDataException("Invalid shader subprogram table size");
             entries = new ShaderSubProgramEntry[subProgramsCapacity];
             for (int i = 0; i < subProgramsCapacity; i++)
             {
@@ -926,25 +929,46 @@ namespace AssetStudio
             }
         }
 
+        private readonly Dictionary<int, byte[]> segments = new();
+
+        internal void SetSegment(int segment, byte[] bytes) => segments.Add(segment, bytes);
+
+        // Preserve the eager API for callers that inspect m_SubPrograms directly.
         public void Read(EndianBinaryReader reader, int segment)
         {
             for (int i = 0; i < entries.Length; i++)
             {
                 var entry = entries[i];
-                if (entry.Segment == segment)
-                {
-                    reader.BaseStream.Position = entry.Offset;
-                    m_SubPrograms[i] = new ShaderSubProgram(reader, hasUpdatedGpuProgram);
-                }
+                if (entry.Segment != segment) continue;
+                if (entry.Offset < 0 || entry.Length <= 0 || entry.Offset > reader.Length - entry.Length)
+                    throw new InvalidDataException($"Invalid shader subprogram range: {i}");
+                reader.Position = entry.Offset;
+                using var stream = new MemoryStream(reader.ReadBytes(entry.Length), false);
+                using var bounded = new EndianBinaryReader(stream, reader.Endian);
+                m_SubPrograms[i] = new ShaderSubProgram(bounded, hasUpdatedGpuProgram);
             }
+        }
+
+        public ShaderSubProgram GetSubProgram(uint index)
+        {
+            if (index >= entries.Length)
+                throw new InvalidDataException($"Invalid shader subprogram index: {index}");
+            if (m_SubPrograms[index] != null) return m_SubPrograms[index];
+            var entry = entries[index];
+            if (!segments.TryGetValue(entry.Segment, out var bytes) || entry.Offset < 0 ||
+                entry.Length <= 0 || entry.Offset > bytes.Length - entry.Length)
+                throw new InvalidDataException($"Invalid shader subprogram range: {index}");
+            using var stream = new MemoryStream(bytes, entry.Offset, entry.Length, false);
+            using var reader = new EndianBinaryReader(stream, EndianType.LittleEndian);
+            return m_SubPrograms[index] = new ShaderSubProgram(reader, hasUpdatedGpuProgram);
         }
 
         public string Export(string shader)
         {
             var evaluator = new MatchEvaluator(match =>
             {
-                var index = int.Parse(match.Groups[1].Value);
-                return m_SubPrograms[index].Export();
+                var index = uint.Parse(match.Groups[1].Value);
+                return GetSubProgram(index).Export();
             });
             shader = Regex.Replace(shader, "GpuProgramIndex (.+)", evaluator);
             return shader;
@@ -982,6 +1006,7 @@ namespace AssetStudio
                 reader.BaseStream.Position += 4;
             }
             var m_KeywordsSize = reader.ReadInt32();
+            if (m_KeywordsSize < 0 || m_KeywordsSize > reader.Remaining / 4) throw new InvalidDataException("Invalid shader keyword count");
             m_Keywords = new string[m_KeywordsSize];
             for (int i = 0; i < m_KeywordsSize; i++)
             {
@@ -990,13 +1015,16 @@ namespace AssetStudio
             if (m_Version >= 201806140 && m_Version < 202012090)
             {
                 var m_LocalKeywordsSize = reader.ReadInt32();
+                if (m_LocalKeywordsSize < 0 || m_LocalKeywordsSize > reader.Remaining / 4) throw new InvalidDataException("Invalid shader keyword count");
                 m_LocalKeywords = new string[m_LocalKeywordsSize];
                 for (int i = 0; i < m_LocalKeywordsSize; i++)
                 {
                     m_LocalKeywords[i] = reader.ReadAlignedString();
                 }
             }
-            m_ProgramCode = reader.ReadUInt8Array();
+            int codeSize = reader.ReadInt32();
+            if (codeSize < 0 || codeSize > reader.Remaining) throw new InvalidDataException("Invalid shader code size");
+            m_ProgramCode = reader.ReadUInt8Array(codeSize);
             reader.AlignStream();
 
             //TODO

@@ -181,6 +181,7 @@ namespace AssetStudio
                     objectInfo.m_PathID = reader.ReadInt64();
                 }
 
+                objectInfo.locationField = reader.Position;
                 if (header.m_Version >= SerializedFileFormatVersion.LargeFilesSupport)
                     objectInfo.byteStart = reader.ReadInt64();
                 else
@@ -366,6 +367,9 @@ namespace AssetStudio
                 }
             }
 
+
+            if (!m_EnableTypeTree && !isRefType)
+                type.m_Type = TypeTreeCatalog.Resolve(type);
 
             //Logger.Verbose($"Serialized type info: {type}");
             return type;

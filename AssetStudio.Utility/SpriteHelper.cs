@@ -13,26 +13,58 @@ namespace AssetStudio
 {
     public static class SpriteHelper
     {
-        public static Image<Bgra32> GetImage(this Sprite m_Sprite)
+        public static Image<Bgra32> GetImage(this Sprite sprite) => sprite.GetImage(false);
+
+        public static Image<Bgra32> GetImage(this Sprite m_Sprite, bool keepSpriteSize)
         {
             if (m_Sprite.m_SpriteAtlas != null && m_Sprite.m_SpriteAtlas.TryGet(out var m_SpriteAtlas))
             {
                 if (m_SpriteAtlas.m_RenderDataMap.TryGetValue(m_Sprite.m_RenderDataKey, out var spriteAtlasData) && spriteAtlasData.texture.TryGet(out var m_Texture2D))
                 {
-                    return CutImage(m_Sprite, m_Texture2D, spriteAtlasData.textureRect, spriteAtlasData.textureRectOffset, spriteAtlasData.downscaleMultiplier, spriteAtlasData.settingsRaw);
+                    return CutImage(m_Sprite, m_Texture2D, spriteAtlasData.alphaTexture, spriteAtlasData.textureRect, spriteAtlasData.textureRectOffset, spriteAtlasData.downscaleMultiplier, spriteAtlasData.settingsRaw, keepSpriteSize);
                 }
             }
-            else
-            {
-                if (m_Sprite.m_RD.texture.TryGet(out var m_Texture2D))
-                {
-                    return CutImage(m_Sprite, m_Texture2D, m_Sprite.m_RD.textureRect, m_Sprite.m_RD.textureRectOffset, m_Sprite.m_RD.downscaleMultiplier, m_Sprite.m_RD.settingsRaw);
-                }
-            }
+            var data = m_Sprite.m_RD;
+            if (data?.texture != null && data.texture.TryGet(out var texture))
+                return CutImage(m_Sprite, texture, data.alphaTexture, data.textureRect, data.textureRectOffset, data.downscaleMultiplier, data.settingsRaw, keepSpriteSize);
             return null;
         }
 
-        private static Image<Bgra32> CutImage(Sprite m_Sprite, Texture2D m_Texture2D, Rectf textureRect, Vector2 textureRectOffset, float downscaleMultiplier, SpriteSettings settingsRaw)
+        public static void ApplySplitAlpha(Image<Bgra32> image, Image<Bgra32> alpha, int x = 0, int y = 0)
+        {
+            if (x < 0 || y < 0 || x > alpha.Width - image.Width || y > alpha.Height - image.Height)
+                throw new ArgumentOutOfRangeException(nameof(alpha));
+            image.ProcessPixelRows(alpha, (rgb, mask) =>
+            {
+                for (int row = 0; row < rgb.Height; row++)
+                {
+                    var colors = rgb.GetRowSpan(row);
+                    var values = mask.GetRowSpan(row + y);
+                    for (int col = 0; col < colors.Length; col++) colors[col].A = values[col + x].R;
+                }
+            });
+        }
+
+        private static Image<Bgra32> RestoreSize(Image<Bgra32> image, int width, int height, Vector2 offset)
+        {
+            int x = (int)Math.Round(offset.X);
+            int y = height - (int)Math.Round(offset.Y) - image.Height;
+            if (width < image.Width || height < image.Height || (long)width * height > 67108864 ||
+                x < 0 || x > width - image.Width || y < 0 || y > height - image.Height ||
+                (width == image.Width && height == image.Height)) return image;
+            var canvas = new Image<Bgra32>(width, height);
+            using (image)
+            {
+                image.ProcessPixelRows(canvas, (source, target) =>
+                {
+                    for (int row = 0; row < source.Height; row++)
+                        source.GetRowSpan(row).CopyTo(target.GetRowSpan(row + y)[x..]);
+                });
+            }
+            return canvas;
+        }
+
+        private static Image<Bgra32> CutImage(Sprite m_Sprite, Texture2D m_Texture2D, PPtr<Texture2D> alphaTexture, Rectf textureRect, Vector2 textureRectOffset, float downscaleMultiplier, SpriteSettings settingsRaw, bool keepSpriteSize)
         {
             var originalImage = m_Texture2D.ConvertToImage(false);
             if (originalImage != null)
@@ -43,6 +75,7 @@ namespace AssetStudio
                     {
                         var width = (int)(m_Texture2D.m_Width / downscaleMultiplier);
                         var height = (int)(m_Texture2D.m_Height / downscaleMultiplier);
+                        if (width < 1 || height < 1 || (long)width * height > 67108864) return null;
                         originalImage.Mutate(x => x.Resize(width, height));
                     }
                     var rectX = (int)Math.Floor(textureRect.x);
@@ -51,8 +84,19 @@ namespace AssetStudio
                     var rectBottom = (int)Math.Ceiling(textureRect.y + textureRect.height);
                     rectRight = Math.Min(rectRight, originalImage.Width);
                     rectBottom = Math.Min(rectBottom, originalImage.Height);
+                    if (rectX < 0 || rectY < 0 || rectRight <= rectX || rectBottom <= rectY) return null;
                     var rect = new Rectangle(rectX, rectY, rectRight - rectX, rectBottom - rectY);
                     var spriteImage = originalImage.Clone(x => x.Crop(rect));
+                    if (alphaTexture != null && !alphaTexture.IsNull && alphaTexture.TryGet(out var alpha))
+                    {
+                        using var mask = alpha.ConvertToImage(false);
+                        if (mask != null)
+                        {
+                            if (mask.Width != originalImage.Width || mask.Height != originalImage.Height)
+                                mask.Mutate(x => x.Resize(originalImage.Width, originalImage.Height));
+                            ApplySplitAlpha(spriteImage, mask, rect.X, rect.Y);
+                        }
+                    }
                     if (settingsRaw.packed == 1)
                     {
                         //RotateAndFlip
@@ -92,13 +136,12 @@ namespace AssetStudio
                                     AlphaCompositionMode = PixelAlphaCompositionMode.DestOut
                                 }
                             };
-                            using (var mask = new Image<Bgra32>(rect.Width, rect.Height, SixLabors.ImageSharp.Color.Black))
+                            using (var mask = new Image<Bgra32>(spriteImage.Width, spriteImage.Height, SixLabors.ImageSharp.Color.Black))
                             {
                                 mask.Mutate(x => x.Fill(options, SixLabors.ImageSharp.Color.Red, path));
                                 var bursh = new ImageBrush(mask);
                                 spriteImage.Mutate(x => x.Fill(options, bursh));
-                                spriteImage.Mutate(x => x.Flip(FlipMode.Vertical));
-                                return spriteImage;
+
                             }
                         }
                         catch
@@ -109,7 +152,9 @@ namespace AssetStudio
 
                     //Rectangle
                     spriteImage.Mutate(x => x.Flip(FlipMode.Vertical));
-                    return spriteImage;
+                    return keepSpriteSize
+                        ? RestoreSize(spriteImage, (int)Math.Round(m_Sprite.m_Rect.width), (int)Math.Round(m_Sprite.m_Rect.height), textureRectOffset)
+                        : spriteImage;
                 }
             }
 

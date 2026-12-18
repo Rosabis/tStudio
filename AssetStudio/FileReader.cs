@@ -7,6 +7,13 @@ namespace AssetStudio
 {
     public class FileReader : EndianBinaryReader
     {
+        internal IDisposable PluginSource;
+        protected override void Dispose(bool disposing)
+        {
+            try { base.Dispose(disposing); }
+            finally { if (disposing) PluginSource?.Dispose(); }
+        }
+
         public string FullPath;
         public string FileName;
         public FileType FileType;
@@ -199,6 +206,12 @@ namespace AssetStudio
 
     public static class FileReaderExtensions
     {
+        private static bool IsUnityFsAt(FileReader reader, long offset)
+        {
+            reader.Position = offset;
+            return reader.ReadBytes(8).AsSpan().SequenceEqual("UnityFS\0"u8);
+        }
+
         public static FileReader PreProcessing(this FileReader reader, Game game)
         {
 
@@ -339,7 +352,8 @@ namespace AssetStudio
 
                 }
             }
-            if (reader.FileType == FileType.BundleFile && game.Type.IsBlockFile() || reader.FileType == FileType.ENCRFile || reader.FileType == FileType.BlbFile)
+            bool wmv = reader.FileName.EndsWith(".wmv", StringComparison.OrdinalIgnoreCase);
+            if (reader.FileType == FileType.BundleFile && (game.Type.IsBlockFile() || wmv) || reader.FileType == FileType.ENCRFile || reader.FileType == FileType.BlbFile)
             {
 
                 Logger.Verbose("File might have multiple bundles !!");
@@ -350,7 +364,8 @@ namespace AssetStudio
                     reader.ReadStringToNull();
                     reader.ReadStringToNull();
                     var size = reader.ReadInt64();
-                    if (size != reader.BaseStream.Length)
+                    if (size != reader.BaseStream.Length && (!wmv || game.Type.IsBlockFile() ||
+                        (signature == "UnityFS" && size >= reader.Position + 12 && size <= reader.Length - 8 && IsUnityFsAt(reader, size))))
                     {
 
                         Logger.Verbose($"Found signature {signature}, expected bundle size is 0x{size:X8}, found 0x{reader.BaseStream.Length} instead !!");

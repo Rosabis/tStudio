@@ -13,6 +13,7 @@ namespace AssetStudio
         private TextureFormat m_TextureFormat;
         private int[] version;
         private BuildTarget platform;
+        private readonly byte[] platformBlob;
         private int outPutSize;
 
         public Texture2DConverter(Texture2D m_Texture2D)
@@ -23,6 +24,7 @@ namespace AssetStudio
             m_TextureFormat = m_Texture2D.m_TextureFormat;
             version = m_Texture2D.version;
             platform = m_Texture2D.platform;
+            platformBlob = m_Texture2D.m_PlatformBlob;
             outPutSize = m_Width * m_Height * 4;
         }
 
@@ -33,10 +35,13 @@ namespace AssetStudio
                 return false;
             }
             var flag = false;
-            var buff = ArrayPool<byte>.Shared.Rent(reader.Size);
+            var rented = ArrayPool<byte>.Shared.Rent(reader.Size);
             try
             {
-                reader.GetData(buff);
+                reader.GetData(rented);
+                var buff = platform == BuildTarget.Switch
+                    ? SwitchTexture.Unswizzle(rented, reader.Size, m_Width, m_Height, m_TextureFormat, platformBlob) ?? rented
+                    : rented;
                 switch (m_TextureFormat)
                 {
                     case TextureFormat.Alpha8: //test pass
@@ -216,7 +221,7 @@ namespace AssetStudio
             }
             finally
             {
-                ArrayPool<byte>.Shared.Return(buff, true);
+                ArrayPool<byte>.Shared.Return(rented, true);
             }
 
             return flag;

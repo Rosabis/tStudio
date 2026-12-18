@@ -95,6 +95,14 @@ namespace AssetStudio.CLI
         public static bool ExportTextAsset(AssetItem item, string exportPath)
         {
             var m_TextAsset = (TextAsset)(item.Asset);
+            if (LuaBytecode.Identify(m_TextAsset.m_Script) != null)
+            {
+                var source = LuaBytecode.Decompile(m_TextAsset.m_Script);
+                if (!TryExportFile(exportPath, item, source == null ? ".luac" : ".lua", out var luaPath)) return false;
+                if (source == null) File.WriteAllBytes(luaPath, m_TextAsset.m_Script);
+                else File.WriteAllText(luaPath, source);
+                return true;
+            }
             var extension = ".txt";
             if (Properties.Settings.Default.restoreExtensionName)
             {
@@ -289,12 +297,15 @@ namespace AssetStudio.CLI
             return true;
         }
 
+        internal static bool KeepSpriteSize;
+        internal static bool ModelObj;
+
         public static bool ExportSprite(AssetItem item, string exportPath)
         {
             var type = Properties.Settings.Default.convertType;
             if (!TryExportFile(exportPath, item, "." + type.ToString().ToLower(), out var exportFullPath))
                 return false;
-            var image = ((Sprite)item.Asset).GetImage();
+            var image = ((Sprite)item.Asset).GetImage(KeepSpriteSize);
             if (image != null)
             {
                 using (image)
@@ -390,9 +401,11 @@ namespace AssetStudio.CLI
                 uvs = JsonConvert.DeserializeObject<Dictionary<string, (bool, int)>>(Properties.Settings.Default.uvs),
                 texs = JsonConvert.DeserializeObject<Dictionary<string, int>>(Properties.Settings.Default.texs),
             };
+            if (ModelObj) options.imageFormat = ImageFormat.Png;
             var convert = animationList != null
                 ? new ModelConverter(m_Animator, options, animationList.Select(x => (AnimationClip)x.Asset).ToArray())
                 : new ModelConverter(m_Animator, options);
+            if (ModelObj) { ModelExporter.ExportObj(exportFullPath, convert); return true; }
             if (options.exportMaterials)
             {
                 var materialExportPath = Path.Combine(Path.GetDirectoryName(exportFullPath), "Materials");
@@ -428,9 +441,11 @@ namespace AssetStudio.CLI
                 uvs = JsonConvert.DeserializeObject<Dictionary<string, (bool, int)>>(Properties.Settings.Default.uvs),
                 texs = JsonConvert.DeserializeObject<Dictionary<string, int>>(Properties.Settings.Default.texs),
             };
+            if (ModelObj) options.imageFormat = ImageFormat.Png;
             var convert = animationList != null
                 ? new ModelConverter(gameObject, options, animationList.Select(x => (AnimationClip)x.Asset).ToArray())
                 : new ModelConverter(gameObject, options);
+            if (ModelObj) { ModelExporter.ExportObj(exportPath, convert); return true; }
 
             if (convert.MeshList.Count == 0)
             {
@@ -492,6 +507,8 @@ namespace AssetStudio.CLI
                     return ExportGameObject(item, exportPath);
                 case ClassIDType.Texture2D:
                     return ExportTexture2D(item, exportPath);
+                case ClassIDType.Texture2DArray:
+                    return ExportTexture2DArray(item, exportPath);
                 case ClassIDType.AudioClip:
                     return ExportAudioClip(item, exportPath);
                 case ClassIDType.Shader:
@@ -518,6 +535,12 @@ namespace AssetStudio.CLI
                     return ExportMiHoYoBinData(item, exportPath);
                 case ClassIDType.Material:
                     return ExportJSONFile(item, exportPath);
+                case ClassIDType.Tilemap:
+                case ClassIDType.PrefabInstance:
+                case ClassIDType.VisualEffect:
+                case ClassIDType.VisualEffectAsset:
+                case ClassIDType.VFXManager:
+                    return ExportJSONFile(item, exportPath);
                 default:
                     return ExportRawFile(item, exportPath);
             }
@@ -525,20 +548,18 @@ namespace AssetStudio.CLI
 
         public static bool ExportJSONFile(AssetItem item, string exportPath)
         {
+            object data = System.Array.IndexOf(TypeFlags.StructuredTypes, item.Asset.type) >= 0 ? item.Asset.ToType() : item.Asset;
+            if (data == null) return ExportRawFile(item, exportPath);
             if (!TryExportFile(exportPath, item, ".json", out var exportFullPath))
                 return false;
 
             var settings = new JsonSerializerSettings();
             settings.Converters.Add(new StringEnumConverter());
-            var str = JsonConvert.SerializeObject(item.Asset, Formatting.Indented, settings);
+            var str = JsonConvert.SerializeObject(data, Formatting.Indented, settings);
             File.WriteAllText(exportFullPath, str);
             return true;
         }
 
-        public static string FixFileName(string str)
-        {
-            if (str.Length >= 260) return Path.GetRandomFileName();
-            return Path.GetInvalidFileNameChars().Aggregate(str, (current, c) => current.Replace(c, '_'));
-        }
+        public static string FixFileName(string str) => ExportPaths.FileName(str);
     }
 }

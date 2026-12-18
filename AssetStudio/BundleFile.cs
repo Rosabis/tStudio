@@ -387,6 +387,9 @@ namespace AssetStudio
                             ReadBlocks(reader, blocksStream);
                             ReadFiles(blocksStream, reader.FullPath);
                         }
+                        if (reader.BaseStream is OffsetStream && m_Header.signature == "UnityFS" &&
+                            (m_Header.flags & ArchiveFlags.BlocksInfoAtTheEnd) != 0 && m_Header.size > reader.Position)
+                            reader.Position = m_Header.size;
                     }
                     break;
             }
@@ -713,7 +716,12 @@ FilterBlocksWithRemaining(List<StorageBlock> blocks, Node dirInfo)
             if ((m_Header.flags & ArchiveFlags.BlocksInfoAtTheEnd) != 0) //kArchiveBlocksInfoAtTheEnd
             {
                 var position = reader.Position;
-                reader.Position = reader.BaseStream.Length - m_Header.compressedBlocksInfoSize;
+                // A concatenated UnityFS member's footer belongs to that member, not the enclosing file.
+                long end = reader.BaseStream is OffsetStream && m_Header.signature == "UnityFS" && m_Header.size > 0
+                    ? m_Header.size : reader.Length;
+                if (end > reader.Length || end - position < m_Header.compressedBlocksInfoSize)
+                    throw new InvalidDataException("Invalid bundle footer range.");
+                reader.Position = end - m_Header.compressedBlocksInfoSize;
                 blocksInfoBytes = reader.ReadBytes((int)m_Header.compressedBlocksInfoSize);
                 reader.Position = position;
             }

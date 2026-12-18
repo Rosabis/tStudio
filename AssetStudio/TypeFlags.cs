@@ -8,6 +8,7 @@ public static class TypeFlags
 
     public static void SetTypes(Dictionary<ClassIDType, (bool, bool)> types)
     {
+        AddStructuredTypes(types);
         Types = types;
     }
 
@@ -15,6 +16,20 @@ public static class TypeFlags
     {
         Types ??= new Dictionary<ClassIDType, (bool, bool)>();
         Types[type] = (parse, export);
+    }
+
+    public static readonly ClassIDType[] StructuredTypes =
+    {
+        ClassIDType.Tilemap, ClassIDType.PrefabInstance, ClassIDType.VisualEffect,
+        ClassIDType.VisualEffectAsset, ClassIDType.VFXManager
+    };
+
+    public static void AddStructuredTypes(Dictionary<ClassIDType, (bool, bool)> types)
+    {
+        if (types != null && types.TryGetValue(ClassIDType.Texture2D, out var texture))
+            types.TryAdd(ClassIDType.Texture2DArray, texture);
+        foreach (var type in StructuredTypes)
+            types?.TryAdd(type, (true, true));
     }
 
     public static bool CanParse(this ClassIDType type)

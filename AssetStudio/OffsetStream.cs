@@ -55,11 +55,12 @@ namespace AssetStudio
             var target = origin switch
             {
                 SeekOrigin.Begin => offset + _offset,
-                SeekOrigin.Current => offset + Position,
+                SeekOrigin.Current => checked(offset + AbsolutePosition),
                 SeekOrigin.End => offset + _baseStream.Length,
                 _ => throw new NotSupportedException()
             };
 
+            if (target < _offset) throw new IOException("Cannot seek before the start of this slice.");
             _baseStream.Seek(target, SeekOrigin.Begin);
             return Position;
         }
@@ -69,7 +70,7 @@ namespace AssetStudio
         public override void Flush() => throw new NotImplementedException();
         public IEnumerable<long> GetOffsets(string path)
         {
-            if (AssetsHelper.TryGet(path, out var offsets))
+            if (path != null && AssetsHelper.TryGet(path, out var offsets))
             {
                 foreach (var offset in offsets)
                 {
@@ -83,7 +84,7 @@ namespace AssetStudio
                 {
                     Offset = AbsolutePosition;
                     yield return AbsolutePosition;
-                    if (Offset == AbsolutePosition)
+                    if (Offset >= AbsolutePosition)
                     {
                         break;
                     }

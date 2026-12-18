@@ -8,6 +8,34 @@
     //  The SettingsSaving event is raised before the setting values are saved.
     internal sealed partial class Settings {
         
+        [System.Configuration.UserScopedSetting]
+        [System.Configuration.DefaultSettingValue("False")]
+        public bool ChineseUI {
+            get => (bool)this[nameof(ChineseUI)];
+            set => this[nameof(ChineseUI)] = value;
+        }
+
+        [System.Configuration.UserScopedSetting]
+        [System.Configuration.DefaultSettingValue("False")]
+        public bool KeepSpriteSize {
+            get => (bool)this[nameof(KeepSpriteSize)];
+            set => this[nameof(KeepSpriteSize)] = value;
+        }
+
+        [System.Configuration.UserScopedSetting]
+        [System.Configuration.DefaultSettingValue("False")]
+        public bool DarkMode {
+            get => (bool)this[nameof(DarkMode)];
+            set => this[nameof(DarkMode)] = value;
+        }
+
+        [System.Configuration.UserScopedSetting]
+        [System.Configuration.DefaultSettingValue("False")]
+        public bool CheckForUpdates {
+            get => (bool)this[nameof(CheckForUpdates)];
+            set => this[nameof(CheckForUpdates)] = value;
+        }
+
         public Settings() {
             // // To add event handlers for saving and changing settings, uncomment the lines below:
             //

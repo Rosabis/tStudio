@@ -151,7 +151,13 @@ namespace AssetStudio
         {
             if (File.Exists(fullName))
             {
-                var reader = new FileReader(fullName);
+                var reader = Plugin.PluginManager.Open(fullName, Game, out var loader);
+                if (loader != null)
+                {
+                    reader.Position = 0;
+                    LoadBundleFile(reader, loader: loader);
+                    return;
+                }
                 reader = reader.PreProcessing(Game);
                 LoadFile(reader);
             }
@@ -329,7 +335,7 @@ namespace AssetStudio
 
         }
 
-        private void LoadBundleFile(FileReader reader, string originalPath = null, long originalOffset = 0, bool log = true)
+        private void LoadBundleFile(FileReader reader, string originalPath = null, long originalOffset = 0, bool log = true, Plugin.IFileLoader loader = null)
         {
             if (!this.Silent && log)
             {
@@ -337,7 +343,7 @@ namespace AssetStudio
             }
             try
             {
-                var bundleFile = new BundleFile(reader, Game, this.paritial);
+                var bundleFile = loader == null ? new BundleFile(reader, Game, this.paritial) : loader.ProcessBundle(reader);
                 foreach (var file in bundleFile.fileList)
                 {
                     var dummyPath = Path.Combine(Path.GetDirectoryName(reader.FullPath), file.fileName);
@@ -908,7 +914,7 @@ namespace AssetStudio
                             ClassIDType.SpriteAtlas when ClassIDType.SpriteAtlas.CanParse() => new SpriteAtlas(objectReader),
                             ClassIDType.TextAsset when ClassIDType.TextAsset.CanParse() => new TextAsset(objectReader),
                             ClassIDType.Texture2D when ClassIDType.Texture2D.CanParse() => new Texture2D(objectReader),
-                            ClassIDType.Texture2DArray when ClassIDType.Texture2D.CanParse() => new Texture2DArray(objectReader),
+                            ClassIDType.Texture2DArray when ClassIDType.Texture2DArray.CanParse() => new Texture2DArray(objectReader),
                             ClassIDType.Transform when ClassIDType.Transform.CanParse() => new Transform(objectReader),
                             ClassIDType.VideoClip when ClassIDType.VideoClip.CanParse() => new VideoClip(objectReader),
                             ClassIDType.ResourceManager when ClassIDType.ResourceManager.CanParse() => new ResourceManager(objectReader),

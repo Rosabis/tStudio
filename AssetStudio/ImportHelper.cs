@@ -333,34 +333,21 @@ namespace AssetStudio
 
         public static FileReader ParseFakeHeader(FileReader reader)
         {
-
-            Logger.Verbose($"Attempting to parse file {reader.FileName} with fake header");
-
-            var stream = reader.BaseStream;
-            var data = reader.ReadBytes(0x1000);
-            var idx = data.Search("UnityFS");
-            if (idx != -1)
+            reader.Position = 0;
+            var prefix = reader.ReadBytes(0x1000);
+            reader.Position = 0;
+            int offset = prefix.AsSpan().LastIndexOf("UnityFS\0"u8);
+            if (offset <= 0) return reader;
+            try
             {
-
-                Logger.Verbose($"Found fake header at offset 0x{idx:X8}");
-                var idx2 = data[(idx + 1)..].Search("UnityFS");
-                if (idx2 != -1)
-                {
-
-                    Logger.Verbose($"Found real header at offset 0x{idx + idx2 + 1:X8}");
-                    stream = new OffsetStream(stream, idx + idx2 + 1);
-                }
-                else
-                {
-
-                    Logger.Verbose("Real header was not found, assuming fake header is the real one");
-                    stream = new OffsetStream(stream, idx);
-                }
+                var stream = new OffsetStream(reader.BaseStream, offset);
+                return new FileReader(reader.FullPath, stream, reader.Game) { PluginSource = reader };
             }
-
-
-            Logger.Verbose("Parsed fake header file successfully !!");
-            return new FileReader(reader.FullPath, stream);
+            catch
+            {
+                reader.Dispose();
+                throw;
+            }
         }
 
         public static FileReader DecryptFantasyOfWind(FileReader reader)

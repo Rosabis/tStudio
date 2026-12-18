@@ -22,6 +22,10 @@ namespace AssetStudio.CLI
             var rootCommand = new RootCommand()
             {
                 optionsBinder.Silent,
+                optionsBinder.KeepSpriteSize,
+                optionsBinder.ModelObj,
+                optionsBinder.Structured,
+                optionsBinder.TypeTrees,
                 optionsBinder.LoggerFlags,
                 optionsBinder.TypeFilter,
                 optionsBinder.NameFilter,
@@ -49,6 +53,10 @@ namespace AssetStudio.CLI
     public class Options
     {
         public bool Silent { get; set; }
+        public bool KeepSpriteSize { get; set; }
+        public bool ModelObj { get; set; }
+        public bool Structured { get; set; }
+        public FileInfo TypeTrees { get; set; }
         public LoggerEvent[] LoggerFlags { get; set; }
         public string[] TypeFilter { get; set; }
         public Regex[] NameFilter { get; set; }
@@ -71,6 +79,10 @@ namespace AssetStudio.CLI
     public class OptionsBinder : BinderBase<Options>
     {
         public readonly Option<bool> Silent;
+        public readonly Option<bool> Structured = new("--structured", "Write numbered asset folders and a manifest using --map_type XML or JSON.");
+        public readonly Option<FileInfo> TypeTrees = new Option<FileInfo>("--type_trees", "Load a JSON type tree catalog before opening files.").LegalFilePathsOnly();
+        public readonly Option<bool> ModelObj = new("--model_obj", "Export static GameObject and Animator models as OBJ, MTL and PNG instead of FBX.");
+        public readonly Option<bool> KeepSpriteSize = new("--keep_sprite_size", "Restore trimmed sprites to their original transparent canvas.");
         public readonly Option<LoggerEvent[]> LoggerFlags;
         public readonly Option<string[]> TypeFilter;
         public readonly Option<Regex[]> NameFilter;
@@ -243,6 +255,10 @@ namespace AssetStudio.CLI
         new()
         {
             Silent = bindingContext.ParseResult.GetValueForOption(Silent),
+            KeepSpriteSize = bindingContext.ParseResult.GetValueForOption(KeepSpriteSize),
+            ModelObj = bindingContext.ParseResult.GetValueForOption(ModelObj),
+            Structured = bindingContext.ParseResult.GetValueForOption(Structured),
+            TypeTrees = bindingContext.ParseResult.GetValueForOption(TypeTrees),
             LoggerFlags = bindingContext.ParseResult.GetValueForOption(LoggerFlags),
             TypeFilter = bindingContext.ParseResult.GetValueForOption(TypeFilter),
             NameFilter = bindingContext.ParseResult.GetValueForOption(NameFilter),

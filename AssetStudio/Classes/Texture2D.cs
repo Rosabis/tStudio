@@ -11,7 +11,9 @@ namespace AssetStudio
         public StreamingInfo(ObjectReader reader)
         {
             var version = reader.version;
-
+            long end = reader.byteStart + reader.byteSize;
+            if (end - reader.Position < (version[0] >= 2020 ? 16 : 12))
+                throw new System.IO.InvalidDataException("Truncated streaming info.");
             if (version[0] >= 2020) //2020.1 and up
             {
                 offset = reader.ReadInt64();
@@ -21,6 +23,11 @@ namespace AssetStudio
                 offset = reader.ReadUInt32();
             }
             size = reader.ReadUInt32();
+            long pathStart = reader.Position;
+            int length = reader.ReadInt32();
+            if (length < 0 || length > end - reader.Position || offset < 0 || offset > long.MaxValue - size)
+                throw new System.IO.InvalidDataException("Invalid streaming data range or path length.");
+            reader.Position = pathStart;
             path = reader.ReadAlignedString();
         }
     }
@@ -65,6 +72,7 @@ namespace AssetStudio
         public bool m_MipMap;
         public int m_MipCount;
         public GLTextureSettings m_TextureSettings;
+        public byte[] m_PlatformBlob;
         public int m_ImageCount;
         public ResourceReader image_data;
         public StreamingInfo m_StreamData;
@@ -93,16 +101,15 @@ namespace AssetStudio
             m_MipMap = m_MipCount > 1;
             m_ImageCount = 1;
 
-            //var imgActualDataSize = GetImageDataSize(m_TextureFormat);
-            //var mipmapSize = (int)(m_Texture2DArray.m_DataSize / m_Texture2DArray.m_Depth - imgActualDataSize);
-            m_CompleteImageSize = (int)m_Texture2DArray.m_DataSize / m_Texture2DArray.m_Depth;
-            var offset = layer * m_CompleteImageSize + m_Texture2DArray.image_data.Offset;
+            if ((uint)layer >= m_Texture2DArray.m_Depth) throw new ArgumentOutOfRangeException(nameof(layer));
+            m_CompleteImageSize = checked((int)(m_Texture2DArray.m_DataSize / m_Texture2DArray.m_Depth));
+            long offset = checked((long)layer * m_CompleteImageSize + m_Texture2DArray.image_data.Start);
 
             image_data = !string.IsNullOrEmpty(m_StreamData?.path)
                 ? new ResourceReader(m_StreamData.path, assetsFile, offset, m_CompleteImageSize)
                 : new ResourceReader(reader, offset, m_CompleteImageSize);
 
-            byteSize = (uint)(m_Width * m_Height) * 4;
+            byteSize = (uint)m_CompleteImageSize;
         }
 
         public Texture2D(ObjectReader reader) : base(reader)
@@ -126,6 +133,8 @@ namespace AssetStudio
             if (version[0] > 2 || (version[0] == 2 && version[1] >= 6)) //2.6.0 and up
             {
                 var m_IsReadable = reader.ReadBoolean();
+                if (reader.Game.Type == GameType.CODM)
+                    reader.ReadBoolean(); // additional streaming flag
                 if (reader.Game.Type.IsGI() && HasGNFTexture(reader.serializedType))
                 {
                     var m_IsGNFTexture = reader.ReadBoolean();
@@ -157,6 +166,11 @@ namespace AssetStudio
                 var m_StreamingMipmaps = reader.ReadBoolean();
             }
             reader.AlignStream();
+            if (reader.Game.Type == GameType.CODM)
+            {
+                reader.ReadInt32(); // streaming priority override
+                reader.ReadInt32(); // streaming group ID
+            }
             if (reader.Game.Type.IsGI() && HasGNFTexture(reader.serializedType))
             {
                 var m_TextureGroup = reader.ReadInt32();
@@ -184,10 +198,27 @@ namespace AssetStudio
             }
             if (version[0] > 2020 || (version[0] == 2020 && version[1] >= 2)) //2020.2 and up
             {
-                var m_PlatformBlob = reader.ReadUInt8Array();
+                var blob = reader.ReadUInt8Array();
+                if (platform == BuildTarget.Switch) m_PlatformBlob = blob;
                 reader.AlignStream();
             }
             var image_data_size = reader.ReadInt32();
+            long imageStart = reader.BaseStream.Position;
+            long remaining = reader.byteStart + reader.byteSize - imageStart;
+            if (image_data_size < 0 || image_data_size > remaining)
+            {
+                throw new System.IO.InvalidDataException($"Invalid Texture2D payload size: {image_data_size}");
+            }
+
+            if (version[0] >= 6000 && image_data_size > 0)
+            {
+                long streamStart = (imageStart + image_data_size + 3) & ~3L;
+                if (reader.byteStart + reader.byteSize - streamStart >= 16)
+                {
+                    reader.BaseStream.Position = streamStart;
+                    m_StreamData = new StreamingInfo(reader);
+                }
+            }
             if (image_data_size == 0 && ((version[0] == 5 && version[1] >= 3) || version[0] > 5))//5.3.0 and up
             {
                 if (reader.Game.Type.IsGI() && HasExternalMipRelativeOffset(reader.serializedType))
@@ -199,6 +230,7 @@ namespace AssetStudio
                 {
                     var m_ExternalMipRelativeIndex = reader.ReadUInt32();
                 }
+
                 m_StreamData = new StreamingInfo(reader);
             }
 
@@ -209,7 +241,7 @@ namespace AssetStudio
             }
             else
             {
-                resourceReader = new ResourceReader(reader, reader.BaseStream.Position, image_data_size);
+                resourceReader = new ResourceReader(reader, imageStart, image_data_size);
             }
             image_data = resourceReader;
         }

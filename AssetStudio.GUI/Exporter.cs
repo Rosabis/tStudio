@@ -97,6 +97,14 @@ namespace AssetStudio.GUI
         public static bool ExportTextAsset(AssetItem item, string exportPath)
         {
             var m_TextAsset = (TextAsset)(item.Asset);
+            if (LuaBytecode.Identify(m_TextAsset.m_Script) != null)
+            {
+                var source = LuaBytecode.Decompile(m_TextAsset.m_Script);
+                if (!TryExportFile(exportPath, item, source == null ? ".luac" : ".lua", out var luaPath)) return false;
+                if (source == null) File.WriteAllBytes(luaPath, m_TextAsset.m_Script);
+                else File.WriteAllText(luaPath, source);
+                return true;
+            }
             var extension = ".txt";
             if (Properties.Settings.Default.restoreExtensionName)
             {
@@ -295,7 +303,7 @@ namespace AssetStudio.GUI
             var type = Properties.Settings.Default.convertType;
             if (!TryExportFile(exportPath, item, "." + type.ToString().ToLower(), out var exportFullPath))
                 return false;
-            var image = ((Sprite)item.Asset).GetImage();
+            var image = ((Sprite)item.Asset).GetImage(Properties.Settings.Default.KeepSpriteSize);
             if (image != null)
             {
                 using (image)
@@ -494,7 +502,7 @@ namespace AssetStudio.GUI
                 else
                 {
                     Logger.Info($"found parent {parent.Name} for GO {item.Asset.Name}");
-                    return ExportGameObject(parent, exportPath + Path.DirectorySeparatorChar + parent.Name + Path.DirectorySeparatorChar, animationList);
+                    return ExportGameObject(parent, Path.Combine(exportPath, FixFileName(parent.Name)) + Path.DirectorySeparatorChar, animationList);
                 }
             }
             return ExportGameObject(m_GameObject, exportFullPath + Path.DirectorySeparatorChar, animationList);
@@ -537,12 +545,12 @@ namespace AssetStudio.GUI
             return true;
         }
 
-        public static void ExportGameObjectMerge(List<GameObject> gameObject, string exportPath, List<AssetItem> animationList = null)
+        public static void ExportGameObjectMerge(List<GameObject> gameObject, string exportPath, List<AssetItem> animationList = null, bool blender = false, bool obj = false)
         {
-            var rootName = Path.GetFileNameWithoutExtension(exportPath);
+            var rootName = obj ? "Model" : Path.GetFileNameWithoutExtension(exportPath);
             var options = new ModelConverter.Options()
             {
-                imageFormat = Properties.Settings.Default.convertType,
+                imageFormat = obj || blender ? ImageFormat.Png : Properties.Settings.Default.convertType,
                 game = Studio.Game,
                 collectAnimations = Properties.Settings.Default.collectAnimations,
                 exportMaterials = Properties.Settings.Default.exportMaterials,
@@ -553,6 +561,11 @@ namespace AssetStudio.GUI
             var convert = animationList != null
                 ? new ModelConverter(rootName, gameObject, options, animationList.Select(x => (AnimationClip)x.Asset).ToArray())
                 : new ModelConverter(rootName, gameObject, options);
+            if (obj)
+            {
+                ModelExporter.ExportObj(exportPath, convert);
+                return;
+            }
             if (options.exportMaterials)
             {
                 var materialExportPath = Path.Combine(Path.GetDirectoryName(exportPath), "Materials");
@@ -563,6 +576,8 @@ namespace AssetStudio.GUI
                     ExportJSONFile(matItem, materialExportPath);
                 }
             }
+            if (blender)
+                BlenderBridge.WriteMaterials(convert, Path.GetDirectoryName(exportPath));
             ExportFbx(convert, exportPath);
         }
 
@@ -641,6 +656,12 @@ namespace AssetStudio.GUI
                     return ExportMiHoYoBinData(item, exportPath);
                 case ClassIDType.Material:
                     return ExportJSONFile(item, exportPath);
+                case ClassIDType.Tilemap:
+                case ClassIDType.PrefabInstance:
+                case ClassIDType.VisualEffect:
+                case ClassIDType.VisualEffectAsset:
+                case ClassIDType.VFXManager:
+                    return ExportJSONFile(item, exportPath);
                 default:
                     return ExportRawFile(item, exportPath);
             }
@@ -648,20 +669,18 @@ namespace AssetStudio.GUI
 
         public static bool ExportJSONFile(AssetItem item, string exportPath)
         {
+            object data = System.Array.IndexOf(TypeFlags.StructuredTypes, item.Asset.type) >= 0 ? item.Asset.ToType() : item.Asset;
+            if (data == null) return ExportRawFile(item, exportPath);
             if (!TryExportFile(exportPath, item, ".json", out var exportFullPath))
                 return false;
 
             var settings = new JsonSerializerSettings();
             settings.Converters.Add(new StringEnumConverter());
-            var str = JsonConvert.SerializeObject(item.Asset, Formatting.Indented, settings);
+            var str = JsonConvert.SerializeObject(data, Formatting.Indented, settings);
             File.WriteAllText(exportFullPath, str);
             return true;
         }
 
-        public static string FixFileName(string str)
-        {
-            if (str.Length >= 260) return Path.GetRandomFileName();
-            return Path.GetInvalidFileNameChars().Aggregate(str, (current, c) => current.Replace(c, '_'));
-        }
+        public static string FixFileName(string str) => ExportPaths.FileName(str);
     }
 }

@@ -50,27 +50,35 @@ namespace AssetStudio
 
         public void AddChild(ImportedFrame obj)
         {
-            children.Add(obj);
+            if (obj.Parent == this) return;
+            for (var parent = this; parent != null; parent = parent.Parent)
+                if (parent == obj) throw new InvalidOperationException("Cyclic model hierarchy.");
+            // Meshes and bones are resolved by path, not by sibling index.
+            string name = obj.Name;
+            for (int suffix = 1; FindChild(obj.Name, false) != null; suffix++) obj.Name = $"{name}_{suffix}";
             obj.Parent?.Remove(obj);
+            children.Add(obj);
             obj.Parent = this;
         }
 
         public void Remove(ImportedFrame frame)
         {
-            children.Remove(frame);
+            if (children.Remove(frame)) frame.Parent = null;
         }
 
         public ImportedFrame FindFrameByPath(string path)
         {
+            if (string.IsNullOrEmpty(path)) return null;
             var name = path.Substring(path.LastIndexOf('/') + 1);
+            var suffix = "/" + path;
+            ImportedFrame match = null;
             foreach (var frame in FindChilds(name))
             {
-                if (frame.Path.EndsWith(path, StringComparison.Ordinal))
-                {
-                    return frame;
-                }
+                var candidate = frame.Path;
+                if (candidate == path) return frame;
+                if (match == null && candidate.EndsWith(suffix, StringComparison.Ordinal)) match = frame;
             }
-            return null;
+            return match;
         }
 
         public ImportedFrame FindRelativeFrameWithPath(string path)
@@ -210,6 +218,7 @@ namespace AssetStudio
     {
         public string Name { get; set; }
         public int Dest { get; set; }
+        public string PropertyName { get; set; }
         public Vector2 Offset { get; set; }
         public Vector2 Scale { get; set; }
     }

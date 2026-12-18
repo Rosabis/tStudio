@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFrameworks>net7.0-windows;net8.0-windows</TargetFrameworks>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Published>$(MSBuildThisFileDirectory)../AssetStudio.GUI/bin/Release/$(TargetFramework)/publish</Published>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="AssetStudio" HintPath="$(Published)/AssetStudio.dll" />
+    <Reference Include="AssetStudio.GUI" HintPath="$(Published)/AssetStudio.GUI.dll" />
+    <Reference Include="AssetStudio.Utility" HintPath="$(Published)/AssetStudio.Utility.dll" />
+    <Reference Include="SixLabors.ImageSharp" HintPath="$(Published)/SixLabors.ImageSharp.dll" />
+    <Reference Include="Newtonsoft.Json" HintPath="$(Published)/Newtonsoft.Json.dll" />
+  </ItemGroup>
+</Project>

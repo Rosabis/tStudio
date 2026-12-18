@@ -10,33 +10,40 @@ How to use:
 
 Check the tutorial [here](https://gist.github.com/Modder4869/0f5371f8879607eb95b8e63badca227e) (Thanks to Modder4869 for the tutorial)
 _____________________________________________________________________________________________________________________________
-CLI Version:
+### tStudio desktop additions
+
+- **Options → 简体中文 / Chinese** toggles the main menu and list headers. **Misc. → Open preview window** opens a separate preview for the active image, text, font, WAV-convertible audio or mesh. Drag the wireframe to rotate and use the mouse wheel to zoom.
+- Asset search supports regular expressions by default. Use `text:test[1]` for literal text, `-regex:icon|thumbnail` to exclude matches, or `query:type=Texture2D;width=2048;format=ASTC;-name=icon` to combine conditions. Supported fields: `name`, `type`, `source`, `container`, `id`, `format`, `width`, `height`, `minsize` and `maxsize` (bytes). Negative PathIDs such as `-42` remain searchable.
+- **Export → Structured + JSON/XML** creates a separate directory with a manifest and one subdirectory per asset under `things/`. The manifest includes source paths, object IDs, relative directories and export status. Review paths before sharing it.
+- Switch texture layout conversion is experimental. It requires platform metadata and a supported format; it only converts the base mip for preview and image export. Raw exports retain the original layout.
+
+### Working with the C# build
+
+Use **Actions → Build → Run workflow** on the branch containing these changes. Pushes to main and pull requests also start the Windows workflow. Each .NET 7 / .NET 8 matrix job publishes the GUI and CLI together, then checks the published files before uploading its artifact. Install the matching Windows Desktop Runtime to use that artifact. The workflow uses the supplied native libraries; it does not rebuild the Autodesk FBX SDK or run Blender.
+
+- Open a folder or multiple files by passing them to `AssetStudio.GUI.exe`. Select the game before loading. `CODM` adds the Call of Duty: Mobile streaming and shadow layout; `DBLegends` selects the Dragon Ball Legends Unity 6 renderer layout when field definitions are absent. When present, renderer type trees take precedence. File extension alone is insufficient to identify a bundle: automatic WMV handling checks for consecutive UnityFS members, not video streams.
+- **Options → Keep original sprite size** restores trimmed sprites to a transparent canvas; separate alpha textures are merged automatically. This affects subsequent previews and exports. The canvas is limited to 64 megapixels. Use PNG for transparency. **Export → Arknights character art / Spine** follows named script references to skeletons, atlases, materials, sprites and front/back views. It requires readable script fields and loaded dependencies. **Scene lightmaps** writes renderer-to-mesh mappings in `renderers.json` and referenced lighting textures when the LightmapSettings type tree is available.
+- Check scene roots, then use **Model → Export checked models as OBJ** for a static world-space mesh with MTL materials and numbered textures. Use FBX for animation and skinning. In the model preview, Ctrl+S cycles textured, vertex-color and plain shading; Ctrl+W changes the wireframe and Ctrl+N switches normals. This is a basic material preview, not a Unity shader runtime.
+- For **Model → Export to Blender**, install `Resources/assetstudio_bridge.zip` as a Blender 5.3+ extension. Leave the receiving scene in Object Mode. With several active receivers, select the target scene. The bridge sends FBX plus a material manifest for the Facepunch game Rust. Both sides use `ASSETSTUDIO_BLENDER_BRIDGE` or `%LOCALAPPDATA%/AssetStudio/BlenderBridge`. Missing textures are matched only against unique names in loaded files. The extension includes its own license and notices.
+- **Misc → Save type trees / Load type trees** uses a JSON catalog keyed by class, type hash and script identity. Load it before opening stripped files. **Load plugin…** accepts a trusted .NET DLL implementing `ITypeTreeProvider` or `AssetStudio.Plugin.IFileLoader`. Plugins execute inside the application; **Disable plugins** stops future use, but restart to unload the assembly. **Save object hashes / Compare object hashes** compares serialized bytes, not external resource streams.
+- Select one actual object for **Export → Save serialized file as…** or **Replace raw object and save as…**. These write a new serialized file (versions 9–22), not a rebuilt AssetBundle. A replacement must be the complete raw object in the same schema and byte order. The writer validates ranges but cannot infer whether the replacement is semantically compatible. External resources are not rewritten.
+- **Misc → Install Lua tools…** accepts the specific original `AssetStudio-xzonn.zip` identified by the SHA-256 in `AssetStudio/LuaBytecode.cs`. It installs optional third-party tools for the current user, not into the published artifact. Only install a trusted copy. The GUI and CLI use LuaDec for Lua 5.1–5.3 and LJD for LuaJIT. Missing tools, timeouts and failed decoding fall back to original bytecode on export.
+- **Misc → Check for updates** reads the source repository and run number from `build-info.json` and queries GitHub for successful main-branch builds. Automatic startup checks are off by default. Private repositories may not be visible to the unauthenticated API.
+
+### CLI examples
+
+```text
+AssetStudio.CLI.exe input output --game Normal --structured --map_type JSON --types Texture2D Texture2DArray Sprite --keep_sprite_size
+AssetStudio.CLI.exe input output --game DBLegends --model_obj --types GameObject
+AssetStudio.CLI.exe input output --game Normal --type_trees catalog.json --structured --map_type XML --types Tilemap VisualEffectAsset
+AssetStudio.CLI.exe --help
 ```
-Description:
 
-Usage:
-  AssetStudioCLI <input_path> <output_path> [options]
+Use `--names` and `--containers` for regex filters. Use `--group_assets` for ordinary exports or `--structured` for an isolated output directory with one JSON/XML manifest across input files. For the added PrefabInstance, Tilemap and VFX types, converted output uses an available type tree or a recognized compact layout. Otherwise the raw object is retained. The CLI loads inputs sequentially; use the GUI with dependencies loaded together for cross-file character exports.
 
-Arguments:
-  <input_path>   Input file/folder.
-  <output_path>  Output folder.
+### Scope of the port
 
-Options:
-  --silent                                                Hide log messages.
-  --type <Texture2D|Sprite|etc..>                         Specify unity class type(s)
-  --filter <filter>                                       Specify regex filter(s).
-  --game <BH3|CB1|CB2|CB3|GI|SR|TOT|ZZZ> (REQUIRED)       Specify Game.
-  --map_op <AssetMap|Both|CABMap|None>                    Specify which map to build. [default: None]
-  --map_type <JSON|XML>                                   AssetMap output type. [default: XML]
-  --map_name <map_name>                                   Specify AssetMap file name.
-  --group_assets_type <ByContainer|BySource|ByType|None>  Specify how exported assets should be grouped. [default: 0]
-  --no_asset_bundle                                       Exclude AssetBundle from AssetMap/Export.
-  --no_index_object                                       Exclude IndexObject/MiHoYoBinData from AssetMap/Export.
-  --xor_key <xor_key>                                     XOR key to decrypt MiHoYoBinData.
-  --ai_file <ai_file>                                     Specify asset_index json file path (to recover GI containers).
-  --version                                               Show version information
-  -?, -h, --help                                          Show help and usage information
-```
+This is the Windows C# application. The Rust desktop rewrite and its other operating systems are not part of this build. The Windows checks use generated fixtures; they are not evidence of compatibility with every game update, full localization, native audio playback, GPU rendering, or third-party plugins. The separate HPF native runtime, game-specific secret material and proprietary loader packs are not shipped by this port.
 _____________________________________________________________________________________________________________________________
 NOTES:
 ```

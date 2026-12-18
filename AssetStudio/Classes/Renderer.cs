@@ -17,6 +17,9 @@ namespace AssetStudio
 
     public abstract class Renderer : Component
     {
+        public bool m_Enabled;
+        public ushort m_LightmapIndex;
+        public Vector4 m_LightmapTilingOffset;
         public List<PPtr<Material>> m_Materials;
         public StaticBatchInfo m_StaticBatchInfo;
         public uint[] m_SubsetIndices;
@@ -27,12 +30,18 @@ namespace AssetStudio
 
         protected Renderer(ObjectReader reader) : base(reader)
         {
+            bool HasUnity6Field(string name, bool fallback = true)
+            {
+                if (version[0] < 6000) return false;
+                var nodes = reader.serializedType?.m_Type?.m_Nodes;
+                return nodes is { Count: > 1 } ? nodes.Exists(n => n.m_Level == 1 && n.m_Name == name) : fallback;
+            }
             if (version[0] < 5) //5.0 down
             {
-                var m_Enabled = reader.ReadBoolean();
+                m_Enabled = reader.ReadBoolean();
                 var m_CastShadows = reader.ReadBoolean();
                 var m_ReceiveShadows = reader.ReadBoolean();
-                var m_LightmapIndex = reader.ReadByte();
+                m_LightmapIndex = reader.ReadByte();
             }
             else //5.0 and up
             {
@@ -46,9 +55,14 @@ namespace AssetStudio
                     {
                         CheckHeader(reader, 0x12);
                     }
-                    var m_Enabled = reader.ReadBoolean();
+                    m_Enabled = reader.ReadBoolean();
                     var m_CastShadows = reader.ReadByte();
                     var m_ReceiveShadows = reader.ReadByte();
+                    if (reader.Game.Type == GameType.CODM)
+                    {
+                        reader.ReadByte(); // m_ReceiveNoSSShadows
+                        reader.ReadByte(); // m_DynamicShadows
+                    }
                     if (version[0] > 2017 || (version[0] == 2017 && version[1] >= 2)) //2017.2 and up
                     {
                         var m_DynamicOccludee = reader.ReadByte();
@@ -128,7 +142,8 @@ namespace AssetStudio
                         var m_SmallMeshCulling = reader.ReadByte();
                     }
              
-                    if (version[0] >= 6000 && (version[1] >= 3) && version[3] >=1) {// 6000.3.11f1 and up
+                    if (HasUnity6Field("m_ForceMeshLod", reader.Game.Type == GameType.DBLegends || version[0] > 6000 || version.Length > 1 && version[1] >= 3))
+                    {
                         reader.AlignStream();
                         var m_ForceMeshLod = reader.ReadInt16();
                         reader.AlignStream();
@@ -142,7 +157,7 @@ namespace AssetStudio
                 }
                 else
                 {
-                    var m_Enabled = reader.ReadBoolean();
+                    m_Enabled = reader.ReadBoolean();
                     reader.AlignStream();
                     var m_CastShadows = reader.ReadByte();
                     var m_ReceiveShadows = reader.ReadBoolean();
@@ -166,7 +181,7 @@ namespace AssetStudio
                 {
 
                 }
-                var m_LightmapIndex = reader.ReadUInt16();
+                m_LightmapIndex = reader.ReadUInt16();
                 var m_LightmapIndexDynamic = reader.ReadUInt16();
                 if (reader.Game.Type.IsGIGroup() && (m_LightmapIndex != 0xFFFF || m_LightmapIndexDynamic != 0xFFFF))
                 {
@@ -176,10 +191,10 @@ namespace AssetStudio
 
             if (version[0] >= 3) //3.0 and up
             {
-                var m_LightmapTilingOffset = reader.ReadVector4();
+                m_LightmapTilingOffset = reader.ReadVector4();
             }
 
-            if (version[0] >= 5) //5.0 and up
+            if (version[0] >= 5 && reader.Game.Type != GameType.CODM)
             {
                 var m_LightmapTilingOffsetDynamic = reader.ReadVector4();
             }
@@ -190,6 +205,9 @@ namespace AssetStudio
                 var m_ShaderLODDistanceRatio = reader.ReadSingle();
             }
             var m_MaterialsSize = reader.ReadInt32();
+            int pointerSize = reader.m_Version >= SerializedFileFormatVersion.Unknown_14 ? 12 : 8;
+            if (m_MaterialsSize < 0 || m_MaterialsSize > (reader.byteStart + reader.byteSize - reader.Position) / pointerSize)
+                throw new System.IO.InvalidDataException("Invalid renderer material count.");
             m_Materials = new List<PPtr<Material>>();
             for (int i = 0; i < m_MaterialsSize; i++)
             {
@@ -198,7 +216,7 @@ namespace AssetStudio
 
             if (version[0] < 3) //3.0 down
             {
-                var m_LightmapTilingOffset = reader.ReadVector4();
+                m_LightmapTilingOffset = reader.ReadVector4();
             }
             else //3.0 and up
             {
@@ -251,13 +269,15 @@ namespace AssetStudio
                     var m_SortingLayerID = reader.ReadUInt32();
                 }
 
-                //SInt16 m_SortingLayer 5.6 and up
+                if (HasUnity6Field("m_SortingLayer"))
+                {
+                    reader.ReadInt16(); // m_SortingLayer
+                }
                 var m_SortingOrder = reader.ReadInt16();
-                if (version[0] >= 6000 && (version[1] >= 3) && version[3] >= 1)
-                {// 6000.3.11f1 and up
+                if (HasUnity6Field("m_MaskInteraction"))
+                {
                     reader.AlignStream();
-
-                        var m_MaskInteraction = reader.ReadInt32();
+                    var m_MaskInteraction = reader.ReadInt32();
                 }
           
                 if (reader.Game.Type.IsLoveAndDeepspace() && (reader.serializedType.Match("452B962AFB9E0E6E86A3CB4017CFDB79") || reader.serializedType.Match("0442BB7C00A446761B11FB547EC15733")) || reader.serializedType.Match("0442BB7C00A446761B11FB547EC15733"))

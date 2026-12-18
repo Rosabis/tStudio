@@ -2,47 +2,48 @@ name: Build
 
 on:
   push:
-    branches:
-      - 'main'
-    paths-ignore:
-      - '**/LICENSE'
-      - '**/build.yml'
-      - '**/.gitignore'
-      - '**/.gitattributes'
+    branches: [main]
+  pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: windows-latest
-
+    strategy:
+      fail-fast: false
+      matrix:
+        framework: [net7.0-windows, net8.0-windows]
+    env:
+      PUBLISH_DIR: AssetStudio.GUI/bin/Release/${{ matrix.framework }}/publish
     steps:
       - uses: actions/checkout@v4
-      - uses: microsoft/setup-msbuild@v1.1
-
-      - name: Nuget Restore
-        run: nuget restore
-
-      - name: Build .Net7
-        run: msbuild /t:AssetStudio_GUI:publish /p:Configuration=Release /p:TargetFramework=net7.0-windows /p:SelfContained=false /verbosity:minimal
-
-      - name: Build .Net8
-        run: msbuild /t:AssetStudio_GUI:publish /p:Configuration=Release /p:TargetFramework=net8.0-windows /p:SelfContained=false /verbosity:minimal
-
-      - name: Build .Net7 CLI
-        run: msbuild /t:AssetStudio_CLI:publish /p:Configuration=Release /p:TargetFramework=net7.0-windows /p:SelfContained=false /verbosity:minimal
-
-      - name: Build .Net8 CLI
-        run: msbuild /t:AssetStudio_CLI:publish /p:Configuration=Release /p:TargetFramework=net8.0-windows /p:SelfContained=false /verbosity:minimal
-
-      - name: Upload .Net7 Artifact
-        uses: actions/upload-artifact@v4
+      - uses: actions/setup-dotnet@v4
         with:
-          name: net7.0-${{ github.sha }}-${{matrix.runs-on}}
-          path: AssetStudio.GUI/bin/Release/net7.0-windows/publish
-
-      - name: Upload .Net8 Artifact
-        uses: actions/upload-artifact@v4
+          dotnet-version: |
+            7.0.x
+            8.0.x
+      - name: Publish desktop and CLI
+        run: |
+          foreach ($project in 'AssetStudio.GUI', 'AssetStudio.CLI') {
+            dotnet publish "$project/$project.csproj" -c Release -f ${{ matrix.framework }} --no-self-contained -o $env:PUBLISH_DIR
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: Record update source
+        run: |
+          @{ repository = $env:GITHUB_REPOSITORY; number = [long]$env:GITHUB_RUN_NUMBER } | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $env:PUBLISH_DIR 'build-info.json')
+      - name: Check published parsers, file rewriting, images and exports
+        run: |
+          $env:PUBLISH_DIR = (Resolve-Path $env:PUBLISH_DIR).Path
+          dotnet run --project .github/Smoke.csproj -c Release -f ${{ matrix.framework }}
+      - name: Check published files and Blender queue
+        run: |
+          ./.github/workflows/check-publish.ps1
+          python test_blender_bridge.py
+      - uses: actions/upload-artifact@v4
         with:
-          name: net8.0-${{ github.sha }}-${{matrix.runs-on}}
-          path: AssetStudio.GUI/bin/Release/net8.0-windows/publish
-
-    
+          name: ${{ matrix.framework }}-${{ github.sha }}
+          path: ${{ env.PUBLISH_DIR }}
+          if-no-files-found: error

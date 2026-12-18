@@ -195,6 +195,84 @@ namespace AssetStudio
             return !(lhs == rhs);
         }
 
+        public static Matrix4x4 Identity => Scale(Vector3.One);
+
+        public static Matrix4x4 TRS(Vector3 t, Quaternion q, Vector3 s)
+        {
+            return Translate(t) * Rotate(q) * Scale(s);
+        }
+
+        public Vector3 MultiplyPoint3x4(Vector3 p)
+        {
+            return new Vector3(
+                M00 * p.X + M01 * p.Y + M02 * p.Z + M03,
+                M10 * p.X + M11 * p.Y + M12 * p.Z + M13,
+                M20 * p.X + M21 * p.Y + M22 * p.Z + M23);
+        }
+
+        public Vector3 MultiplyVector(Vector3 v)
+        {
+            return new Vector3(
+                M00 * v.X + M01 * v.Y + M02 * v.Z,
+                M10 * v.X + M11 * v.Y + M12 * v.Z,
+                M20 * v.X + M21 * v.Y + M22 * v.Z);
+        }
+
+        public Matrix4x4 Transpose()
+        {
+            var r = new Matrix4x4();
+            for (int i = 0; i < 4; i++)
+            {
+                for (int j = 0; j < 4; j++)
+                {
+                    r[i, j] = this[j, i];
+                }
+            }
+            return r;
+        }
+
+        public static Matrix4x4 operator +(Matrix4x4 lhs, Matrix4x4 rhs)
+        {
+            var r = new Matrix4x4();
+            for (int i = 0; i < 16; i++)
+            {
+                r[i] = lhs[i] + rhs[i];
+            }
+            return r;
+        }
+
+        public static Matrix4x4 operator *(Matrix4x4 lhs, float f)
+        {
+            var r = new Matrix4x4();
+            for (int i = 0; i < 16; i++)
+            {
+                r[i] = lhs[i] * f;
+            }
+            return r;
+        }
+
+        public static bool TryInvert(Matrix4x4 matrix, out Matrix4x4 result)
+        {
+            var value = new System.Numerics.Matrix4x4(
+                matrix.M00, matrix.M01, matrix.M02, matrix.M03,
+                matrix.M10, matrix.M11, matrix.M12, matrix.M13,
+                matrix.M20, matrix.M21, matrix.M22, matrix.M23,
+                matrix.M30, matrix.M31, matrix.M32, matrix.M33);
+            if (!System.Numerics.Matrix4x4.Invert(value, out var inv))
+            {
+                result = Identity;
+                return false;
+            }
+            result = new Matrix4x4
+            {
+                M00 = inv.M11, M01 = inv.M12, M02 = inv.M13, M03 = inv.M14,
+                M10 = inv.M21, M11 = inv.M22, M12 = inv.M23, M13 = inv.M24,
+                M20 = inv.M31, M21 = inv.M32, M22 = inv.M33, M23 = inv.M34,
+                M30 = inv.M41, M31 = inv.M42, M32 = inv.M43, M33 = inv.M44
+            };
+            return true;
+        }
+
         public static Matrix4x4 Scale(Vector3 vector)
         {
             Matrix4x4 m;

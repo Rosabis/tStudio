@@ -58,7 +58,8 @@ namespace AssetStudio
             {
                 return TypeTreeHelper.ReadTypeString(serializedType.m_Type, reader);
             }
-            return null;
+            var fields = ToType();
+            return fields == null ? null : JsonConvert.SerializeObject(fields, Formatting.Indented);
         }
         public string Dump(TypeTree m_Type)
         {
@@ -75,7 +76,8 @@ namespace AssetStudio
             {
                 return TypeTreeHelper.ReadType(serializedType.m_Type, reader);
             }
-            return null;
+            return System.Array.IndexOf(TypeFlags.StructuredTypes, type) >= 0 && type.CanParse()
+                ? StructuredData.TryRead(reader) : null;
         }
 
         public OrderedDictionary ToType(TypeTree m_Type)
@@ -90,7 +92,7 @@ namespace AssetStudio
         public byte[] GetRawData()
         {
 
-            //Logger.Verbose($"Dumping raw bytes of the object with {m_PathID} in file {assetsFile.fileName}...");
+            if (type == ClassIDType.Texture2DArrayImage && this is Texture2D layer) return layer.image_data.GetData();
             reader.Reset();
             return reader.ReadBytes((int)byteSize);
         }

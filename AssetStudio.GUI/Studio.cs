@@ -9,7 +9,6 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
-using System.Xml;
 using static AssetStudio.GUI.Exporter;
 
 namespace AssetStudio.GUI
@@ -151,7 +150,7 @@ namespace AssetStudio.GUI
                 if (bundleFile.fileList.Count > 0)
                 {
                     var extractPath = Path.Combine(savePath, reader.FileName + "_unpacked");
-                    return ExtractStreamFile(extractPath, bundleFile.fileList);
+                    return ExportPaths.Extract(extractPath, bundleFile.fileList);
                 }
             }
             catch (InvalidCastException)
@@ -224,7 +223,7 @@ namespace AssetStudio.GUI
             if (webFile.fileList.Count > 0)
             {
                 var extractPath = Path.Combine(savePath, reader.FileName + "_unpacked");
-                return ExtractStreamFile(extractPath, webFile.fileList);
+                return ExportPaths.Extract(extractPath, webFile.fileList);
             }
             return 0;
         }
@@ -264,15 +263,15 @@ namespace AssetStudio.GUI
         {
             int total = 0;
             StatusStripUpdate($"Decompressing {reader.FileName} ...");
+            using var owner = reader;
             using var stream = new OffsetStream(reader.BaseStream, 0);
-            do
+            var subSavePath = Path.Combine(savePath, reader.FileName + "_unpacked");
+            foreach (var offset in stream.GetOffsets(null))
             {
-                stream.Offset = stream.AbsolutePosition;
-                var subSavePath = Path.Combine(savePath, reader.FileName + "_unpacked");
-                var dummyPath = Path.Combine(reader.FullPath, stream.AbsolutePosition.ToString("X8"));
-                var subReader = new FileReader(dummyPath, stream, true);
+                var dummyPath = Path.Combine(reader.FullPath, offset.ToString("X8"));
+                using var subReader = new FileReader(dummyPath, stream, true);
                 total += ExtractBundleFile(subReader, subSavePath);
-            } while (stream.Remaining > 0);
+            }
             return total;
         }
 
@@ -286,7 +285,7 @@ namespace AssetStudio.GUI
                 if (mhy0File.fileList.Count > 0)
                 {
                     var extractPath = Path.Combine(savePath, reader.FileName + "_unpacked");
-                    return ExtractStreamFile(extractPath, mhy0File.fileList);
+                    return ExportPaths.Extract(extractPath, mhy0File.fileList);
                 }
             }
             catch (InvalidCastException)
@@ -296,29 +295,7 @@ namespace AssetStudio.GUI
             return 0;
         }
 
-        private static int ExtractStreamFile(string extractPath, List<StreamFile> fileList)
-        {
-            int extractedCount = 0;
-            foreach (var file in fileList)
-            {
-                var filePath = Path.Combine(extractPath, file.path);
-                var fileDirectory = Path.GetDirectoryName(filePath);
-                if (!Directory.Exists(fileDirectory))
-                {
-                    Directory.CreateDirectory(fileDirectory);
-                }
-                if (!File.Exists(filePath))
-                {
-                    using (var fileStream = File.Create(filePath))
-                    {
-                        file.stream.CopyTo(fileStream);
-                    }
-                    extractedCount += 1;
-                }
-                file.stream.Dispose();
-            }
-            return extractedCount;
-        }
+
 
         public static void UpdateContainers()
         {
@@ -385,8 +362,8 @@ namespace AssetStudio.GUI
                             if (!string.IsNullOrEmpty(m_Texture2DArray.m_StreamData?.path))
                                 assetItem.FullSize = asset.byteSize + m_Texture2DArray.m_StreamData.size;
                             assetItem.Text = m_Texture2DArray.m_Name;
-                            tex2dArrayAssetList.Add(assetItem);
-                            exportable = true;
+                            exportable = ClassIDType.Texture2DArray.CanExport();
+                            if (exportable || Properties.Settings.Default.displayAll) tex2dArrayAssetList.Add(assetItem);
                             break;
                         case AudioClip m_AudioClip:
                             if (!string.IsNullOrEmpty(m_AudioClip.m_Source))
@@ -435,6 +412,7 @@ namespace AssetStudio.GUI
 
                             exportable = ClassIDType.ResourceManager.CanExport();
                             break;
+                        case Object structured when System.Array.IndexOf(TypeFlags.StructuredTypes, structured.type) >= 0 && structured.type.CanParse() && structured.type.CanExport():
                         case Mesh _ when ClassIDType.Mesh.CanExport():
                         case TextAsset _ when ClassIDType.TextAsset.CanExport():
                         case AnimationClip _ when ClassIDType.AnimationClip.CanExport():
@@ -501,10 +479,8 @@ namespace AssetStudio.GUI
             foreach (var tex2dAssetItem in tex2dArrayAssetList)
             {
                 var m_Texture2DArray = (Texture2DArray)tex2dAssetItem.Asset;
-                for (var layer = 0; layer < m_Texture2DArray.m_Depth; layer++)
+                foreach (var fakeObj in m_Texture2DArray.TextureList)
                 {
-                    var fakeObj = new Texture2D(m_Texture2DArray, layer);
-                    m_Texture2DArray.TextureList.Add(fakeObj);
 
                     var fakeItem = new AssetItem(fakeObj)
                     {
@@ -675,20 +651,27 @@ namespace AssetStudio.GUI
             return typeMap;
         }
 
-        public static Task ExportAssets(string savePath, List<AssetItem> toExportAssets, ExportType exportType, bool openAfterExport)
+        public static Task ExportAssets(string savePath, List<AssetItem> toExportAssets, ExportType exportType, bool openAfterExport, ExportListType manifest = ExportListType.None)
         {
             return Task.Run(() =>
             {
                 Thread.CurrentThread.CurrentCulture = new CultureInfo("en-US");
 
                 int toExportCount = toExportAssets.Count;
+                var results = manifest == ExportListType.None ? null : new (string Directory, string Status)[toExportCount];
                 int exportedCount = 0;
                 int i = 0;
                 Progress.Reset();
                 foreach (var asset in toExportAssets)
                 {
                     string exportPath;
-                    switch ((AssetGroupOption)Properties.Settings.Default.assetGroupOption)
+                    if (results != null)
+                    {
+                        string relative = ExportManifest.RelativeFolder(asset.Type, i + 1);
+                        results[i] = (relative, "Skipped");
+                        exportPath = Path.Combine(savePath, relative);
+                    }
+                    else switch ((AssetGroupOption)Properties.Settings.Default.assetGroupOption)
                     {
                         case AssetGroupOption.ByType: //type name
                             exportPath = Path.Combine(savePath, asset.TypeString);
@@ -696,7 +679,7 @@ namespace AssetStudio.GUI
                         case AssetGroupOption.ByContainer: //container path
                             if (!string.IsNullOrEmpty(asset.Container))
                             {
-                                exportPath = Path.HasExtension(asset.Container) ? Path.Combine(savePath, Path.GetDirectoryName(asset.Container)) : Path.Combine(savePath, asset.Container);
+                                exportPath = ExportPaths.ContainerFolder(savePath, asset.Container);
                             }
                             else
                             {
@@ -721,6 +704,7 @@ namespace AssetStudio.GUI
                     StatusStripUpdate($"[{exportedCount}/{toExportCount}] Exporting {asset.TypeString}: {asset.Text}");
                     try
                     {
+                        int before = exportedCount;
                         switch (exportType)
                         {
                             case ExportType.Raw:
@@ -748,15 +732,18 @@ namespace AssetStudio.GUI
                                 }
                                 break;
                         }
+                        if (results != null && exportedCount > before) results[i].Status = "Exported";
                     }
                     catch (Exception ex)
                     {
+                        if (results != null) results[i].Status = "Failed";
                         Logger.Error($"Export {asset.Type}:{asset.Text} error\r\n{ex.Message}\r\n{ex.StackTrace}");
                     }
 
                     Progress.Report(++i, toExportCount);
                 }
 
+                if (results != null) WriteManifest(savePath, toExportAssets, manifest, results);
                 var statusText = exportedCount == 0 ? "Nothing exported." : $"Finished exporting {exportedCount} assets.";
 
                 if (toExportCount > exportedCount)
@@ -773,6 +760,14 @@ namespace AssetStudio.GUI
             });
         }
 
+        private static void WriteManifest(string savePath, List<AssetItem> items, ExportListType format,
+            (string Directory, string Status)[] results = null)
+        {
+            ExportManifest.Write(savePath, format, items.Select((item, index) => new ExportManifest(
+                item.Text, item.Container, item.Type, item.m_PathID, item.SourceFile.fullName, item.FullSize,
+                results?[index].Directory, results?[index].Status)), overwrite: results == null);
+        }
+
         public static Task ExportAssetsList(string savePath, List<AssetItem> toExportAssets, ExportListType exportListType)
         {
             return Task.Run(() =>
@@ -781,36 +776,7 @@ namespace AssetStudio.GUI
 
                 Progress.Reset();
 
-                switch (exportListType)
-                {
-                    case ExportListType.XML:
-                        var filename = Path.Combine(savePath, "assets.xml");
-                        var settings = new XmlWriterSettings() { Indent = true };
-                        using (XmlWriter writer = XmlWriter.Create(filename, settings))
-                        {
-                            writer.WriteStartDocument();
-                            writer.WriteStartElement("Assets");
-                            writer.WriteAttributeString("filename", filename);
-                            writer.WriteAttributeString("createdAt", DateTime.UtcNow.ToString("s"));
-                            foreach (var asset in toExportAssets)
-                            {
-                                writer.WriteStartElement("Asset");
-                                writer.WriteElementString("Name", asset.Name);
-                                writer.WriteElementString("Container", asset.Container);
-                                writer.WriteStartElement("Type");
-                                writer.WriteAttributeString("id", ((int)asset.Type).ToString());
-                                writer.WriteValue(asset.TypeString);
-                                writer.WriteEndElement();
-                                writer.WriteElementString("PathID", asset.m_PathID.ToString());
-                                writer.WriteElementString("Source", asset.SourceFile.fullName);
-                                writer.WriteElementString("Size", asset.FullSize.ToString());
-                                writer.WriteEndElement();
-                            }
-                            writer.WriteEndElement();
-                            writer.WriteEndDocument();
-                        }
-                        break;
-                }
+                WriteManifest(savePath, toExportAssets, exportListType);
 
                 var statusText = $"Finished exporting asset list with {toExportAssets.Count()} items.";
 
@@ -1020,7 +986,7 @@ namespace AssetStudio.GUI
                     GetSelectedParentNode(node.Nodes, gameObjects);
                     if (gameObjects.Count > 0)
                     {
-                        var subExportPath = exportPath + Path.Combine(node.Text, FixFileName(node.Text) + ".fbx");
+                        var subExportPath = exportPath + Path.Combine(FixFileName(node.Text), FixFileName(node.Text) + ".fbx");
                         try
                         {
                             ExportGameObjectMerge(gameObjects, subExportPath, animationList);

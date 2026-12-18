@@ -87,11 +87,15 @@ namespace AssetStudio
             //ported from ZZZ_Studio
             Games.Add(index++, new Mhy(GameType.ZZZ_CB2, GIMhyShiftRow, GIMhyKey, GIMhyMul, null, GISBox, null, 0uL));
             Games.Add(index++, new Mhy(GameType.ZZZ, GIMhyShiftRow, GIMhyKey, GIMhyMul, null, GISBox, null, 0uL));
+            Games.Add(index++, new Game(GameType.CODM));
+            Games.Add(index++, new Game(GameType.DBLegends));
         }
 
 
 
-        public static Game GetGame(GameType gameType) => GetGame((int)gameType);
+        // The persisted GUI order differs from the GameType enum order.
+        public static Game GetGame(GameType gameType) => Games.Values.FirstOrDefault(game => game.Type == gameType)
+            ?? throw new ArgumentOutOfRangeException(nameof(gameType));
         public static Game GetGame(int index)
         {
             if (!Games.TryGetValue(index, out var format))
@@ -259,7 +263,9 @@ namespace AssetStudio
         MagicalNutIkuno,
         //ported from ZZZ_Studio
         ZZZ_CB2,
-        ZZZ
+        ZZZ,
+        CODM,
+        DBLegends
     }
 
     public static class GameTypes

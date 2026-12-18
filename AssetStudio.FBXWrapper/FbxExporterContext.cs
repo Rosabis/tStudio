@@ -231,19 +231,11 @@ namespace AssetStudio.FbxInterop
 
                     foreach (var bone in boneList)
                     {
-                        if (bone.Path != null)
-                        {
-                            var frame = rootFrame.FindFrameByPath(bone.Path);
-                            var boneNode = _frameToNode[frame];
-
-                            var cluster = AsFbxMeshCreateCluster(_pContext, boneNode);
-
-                            AsFbxMeshAddCluster(pClusterArray, cluster);
-                        }
-                        else
-                        {
-                            AsFbxMeshAddCluster(pClusterArray, IntPtr.Zero);
-                        }
+                        var frame = rootFrame.FindFrameByPath(bone.Path);
+                        var cluster = IntPtr.Zero;
+                        if (frame != null && _frameToNode.TryGetValue(frame, out var boneNode) && boneNode != IntPtr.Zero)
+                            cluster = AsFbxMeshCreateCluster(_pContext, boneNode);
+                        AsFbxMeshAddCluster(pClusterArray, cluster);
                     }
                 }
 
@@ -386,14 +378,14 @@ namespace AssetStudio.FbxInterop
                         AsFbxMeshElementVertexColorAdd(mesh, 0, color.R, color.G, color.B, color.A);
                     }
 
-                    if (hasBones && importedVertex.BoneIndices != null)
+                    if (hasBones && importedVertex.BoneIndices != null && importedVertex.Weights != null)
                     {
                         var boneIndices = importedVertex.BoneIndices;
                         var boneWeights = importedVertex.Weights;
 
-                        for (var k = 0; k < 4; k += 1)
+                        for (var k = 0; k < Math.Min(boneIndices.Length, boneWeights.Length); k++)
                         {
-                            if (boneIndices[k] < totalBoneCount && boneWeights[k] > 0)
+                            if ((uint)boneIndices[k] < totalBoneCount && boneWeights[k] > 0 && !float.IsInfinity(boneWeights[k]))
                             {
                                 AsFbxMeshSetBoneWeight(pClusterArray, boneIndices[k], j, boneWeights[k]);
                             }
@@ -510,13 +502,7 @@ namespace AssetStudio.FbxInterop
                 }
 
                 var frame = rootFrame.FindFrameByPath(track.Path);
-
-                if (frame == null)
-                {
-                    continue;
-                }
-
-                var pNode = _frameToNode[frame];
+                if (frame == null || !_frameToNode.TryGetValue(frame, out var pNode)) continue;
 
                 AsFbxAnimLoadCurves(pNode, pAnimContext);
 
@@ -583,13 +569,7 @@ namespace AssetStudio.FbxInterop
             foreach (var morph in morphList)
             {
                 var frame = rootFrame.FindFrameByPath(morph.Path);
-
-                if (frame == null)
-                {
-                    continue;
-                }
-
-                var pNode = _frameToNode[frame];
+                if (frame == null || !_frameToNode.TryGetValue(frame, out var pNode)) continue;
 
                 var pMorphContext = IntPtr.Zero;
 

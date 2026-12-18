@@ -17,6 +17,11 @@ namespace AssetStudio.CLI
         {
             try
             {
+                Exporter.KeepSpriteSize = o.KeepSpriteSize;
+                Exporter.ModelObj = o.ModelObj;
+                if (o.TypeTrees != null) TypeTreeCatalog.Load(o.TypeTrees.FullName);
+                if (o.Structured && o.MapType is not (ExportListType.XML or ExportListType.JSON))
+                    throw new ArgumentException("--structured requires --map_type XML or JSON.");
                 var game = GameManager.GetGame(o.GameName);
 
                 if (game == null)
@@ -172,8 +177,15 @@ namespace AssetStudio.CLI
                 }
                 if (o.MapOp.Equals(MapOpType.None) || o.MapOp.HasFlag(MapOpType.Load))
                 {
+                    if (files.Length == 0) { Logger.Info("No input files matched."); return; }
                     var i = 0;
-
+                    string output = o.Output.FullName;
+                    List<ExportManifest> manifest = null;
+                    if (o.Structured)
+                    {
+                        output = Directory.CreateDirectory(Path.Combine(output, $"assets-{Guid.NewGuid():N}")).FullName;
+                        manifest = new List<ExportManifest>();
+                    }
                     var path = Path.GetDirectoryName(Path.GetFullPath(files[0]));
                     ImportHelper.MergeSplitAssets(path);
                     var toReadFile = ImportHelper.ProcessingSplitFiles(files.ToList());
@@ -185,16 +197,18 @@ namespace AssetStudio.CLI
                         if (assetsManager.assetsFileList.Count > 0)
                         {
                             BuildAssetData(classTypeFilter, o.NameFilter, o.ContainerFilter, ref i);
-                            ExportAssets(o.Output.FullName, exportableAssets, o.GroupAssetsType, o.AssetExportType);
+                            ExportAssets(output, exportableAssets, o.GroupAssetsType, o.AssetExportType, manifest);
                         }
                         exportableAssets.Clear();
                         assetsManager.Clear();
                     }
+                    if (manifest != null) ExportManifest.Write(output, o.MapType, manifest);
                 }
             }
             catch (Exception e)
             {
-                Console.WriteLine(e);
+                Console.Error.WriteLine(e);
+                Environment.ExitCode = 1;
             }
         }
     }

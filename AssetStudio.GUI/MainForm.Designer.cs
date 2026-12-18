@@ -156,7 +156,7 @@ namespace AssetStudio.GUI
             columnHeader1 = new System.Windows.Forms.ColumnHeader();
             columnHeader2 = new System.Windows.Forms.ColumnHeader();
             progressbarPanel = new System.Windows.Forms.Panel();
-            progressBar1 = new System.Windows.Forms.ProgressBar();
+            progressBar1 = new ThemedProgressBar();
             tabControl2 = new System.Windows.Forms.TabControl();
             tabPage4 = new System.Windows.Forms.TabPage();
             previewPanel = new System.Windows.Forms.Panel();
@@ -1053,6 +1053,9 @@ namespace AssetStudio.GUI
             // assetListView
             // 
             assetListView.Columns.AddRange(new System.Windows.Forms.ColumnHeader[] { columnHeaderName, columnHeaderContainer, columnHeaderType, columnHeaderPathID, columnHeaderSize });
+            assetListView.Columns.Add("Width", 70);
+            assetListView.Columns.Add("Height", 70);
+            assetListView.Columns.Add("Format", 130);
             assetListView.Dock = System.Windows.Forms.DockStyle.Fill;
             assetListView.FullRowSelect = true;
             assetListView.GridLines = true;
@@ -1098,7 +1101,7 @@ namespace AssetStudio.GUI
             listSearch.ForeColor = System.Drawing.SystemColors.WindowText;
             listSearch.Location = new System.Drawing.Point(0, 0);
             listSearch.Name = "listSearch";
-            listSearch.PlaceholderText = "Search";
+            listSearch.PlaceholderText = "Search / text: / regex: / query:type=Texture2D;width=2048";
             listSearch.Size = new System.Drawing.Size(472, 23);
             listSearch.TabIndex = 0;
             listSearch.KeyPress += listSearch_KeyPress;

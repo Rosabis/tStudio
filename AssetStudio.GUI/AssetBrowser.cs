@@ -25,6 +25,9 @@ namespace AssetStudio.GUI
         public AssetBrowser(MainForm form)
         {
             InitializeComponent();
+            MainForm.LocalizeWindow(this);
+            if (ThemeManager.CurrentTheme == AppTheme.Dark)
+                ThemeManager.Apply(this, AppTheme.Dark);
             _parent = form;
             _filters = new Dictionary<string, Regex>();
             _assetEntries = new List<AssetEntry>();
@@ -55,7 +58,7 @@ namespace AssetStudio.GUI
                 _assetEntries.AddRange(ResourceMap.GetEntries());
 
                 assetDataGridView.Columns.Clear();
-                assetDataGridView.Columns.AddRange(names.Select(x => new DataGridViewTextBoxColumn() { Name = x, HeaderText = x, SortMode = DataGridViewColumnSortMode.Programmatic }).ToArray());
+                assetDataGridView.Columns.AddRange(names.Select(x => new DataGridViewTextBoxColumn() { Name = x, HeaderText = MainForm.Caption(x), SortMode = DataGridViewColumnSortMode.Programmatic }).ToArray());
                 assetDataGridView.Columns.GetLastColumn(DataGridViewElementStates.None, DataGridViewElementStates.None).AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
 
                 assetDataGridView.Rows.Clear();
@@ -219,8 +222,10 @@ namespace AssetStudio.GUI
                         containers.Add((m_Container.Value, m_Container.Key));
                     }
 
-                    exportable = ClassIDType.GameObject.CanExport();
+                    exportable = ClassIDType.ResourceManager.CanExport();
                     break;
+                case Texture2DArray _ when ClassIDType.Texture2DArray.CanExport():
+                case Object structured when System.Array.IndexOf(TypeFlags.StructuredTypes, structured.type) >= 0 && structured.type.CanParse() && structured.type.CanExport():
                 case Mesh _ when ClassIDType.Mesh.CanExport():
                 case TextAsset _ when ClassIDType.TextAsset.CanExport():
                 case AnimationClip _ when ClassIDType.AnimationClip.CanExport():

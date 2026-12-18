@@ -7,6 +7,11 @@ namespace AssetStudio.GUI
     {
         public bool ShowErrorMessage = true;
         private Action<string> action;
+        private readonly System.Collections.Generic.Queue<string> messages = new();
+        public string Snapshot()
+        {
+            lock (messages) return string.Join(Environment.NewLine, messages);
+        }
 
         public bool Silent { get; set; }
         public LoggerEvent Flags { get; set; }
@@ -21,6 +26,11 @@ namespace AssetStudio.GUI
             if (!Flags.HasFlag(loggerEvent) || Silent)
                 return;
 
+            lock (messages)
+            {
+                if (messages.Count >= 500) messages.Dequeue();
+                messages.Enqueue($"{DateTime.Now:HH:mm:ss} [{loggerEvent}] {message}");
+            }
             switch (loggerEvent)
             {
                 case LoggerEvent.Error:

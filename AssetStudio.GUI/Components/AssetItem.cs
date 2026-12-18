@@ -34,6 +34,9 @@ namespace AssetStudio.GUI
                 TypeString, //Type
                 m_PathID.ToString(), //PathID
                 FullSize.ToString(), //Size
+                (Asset as Texture2D)?.m_Width.ToString() ?? string.Empty,
+                (Asset as Texture2D)?.m_Height.ToString() ?? string.Empty,
+                (Asset as Texture2D)?.m_TextureFormat.ToString() ?? string.Empty,
             });
         }
     }

@@ -83,7 +83,7 @@ namespace AssetStudio.CLI
                 if (bundleFile.fileList.Count > 0)
                 {
                     var extractPath = Path.Combine(savePath, reader.FileName + "_unpacked");
-                    return ExtractStreamFile(extractPath, bundleFile.fileList);
+                    return ExportPaths.Extract(extractPath, bundleFile.fileList);
                 }
             }
             catch (InvalidCastException)
@@ -101,7 +101,7 @@ namespace AssetStudio.CLI
             if (webFile.fileList.Count > 0)
             {
                 var extractPath = Path.Combine(savePath, reader.FileName + "_unpacked");
-                return ExtractStreamFile(extractPath, webFile.fileList);
+                return ExportPaths.Extract(extractPath, webFile.fileList);
             }
             return 0;
         }
@@ -141,15 +141,15 @@ namespace AssetStudio.CLI
         {
             int total = 0;
             Logger.Info($"Decompressing {reader.FileName} ...");
+            using var owner = reader;
             using var stream = new OffsetStream(reader.BaseStream, 0);
-            do
+            var subSavePath = Path.Combine(savePath, reader.FileName + "_unpacked");
+            foreach (var offset in stream.GetOffsets(null))
             {
-                stream.Offset = stream.AbsolutePosition;
-                var subSavePath = Path.Combine(savePath, reader.FileName + "_unpacked");
-                var dummyPath = Path.Combine(reader.FullPath, stream.AbsolutePosition.ToString("X8"));
-                var subReader = new FileReader(dummyPath, stream, true);
+                var dummyPath = Path.Combine(reader.FullPath, offset.ToString("X8"));
+                using var subReader = new FileReader(dummyPath, stream, true);
                 total += ExtractBundleFile(subReader, subSavePath);
-            } while (stream.Remaining > 0);
+            }
             return total;
         }
 
@@ -163,7 +163,7 @@ namespace AssetStudio.CLI
                 if (mhy0File.fileList.Count > 0)
                 {
                     var extractPath = Path.Combine(savePath, reader.FileName + "_unpacked");
-                    return ExtractStreamFile(extractPath, mhy0File.fileList);
+                    return ExportPaths.Extract(extractPath, mhy0File.fileList);
                 }
             }
             catch (InvalidCastException)
@@ -173,29 +173,7 @@ namespace AssetStudio.CLI
             return 0;
         }
 
-        private static int ExtractStreamFile(string extractPath, List<StreamFile> fileList)
-        {
-            int extractedCount = 0;
-            foreach (var file in fileList)
-            {
-                var filePath = Path.Combine(extractPath, file.path);
-                var fileDirectory = Path.GetDirectoryName(filePath);
-                if (!Directory.Exists(fileDirectory))
-                {
-                    Directory.CreateDirectory(fileDirectory);
-                }
-                if (!File.Exists(filePath))
-                {
-                    using (var fileStream = File.Create(filePath))
-                    {
-                        file.stream.CopyTo(fileStream);
-                    }
-                    extractedCount += 1;
-                }
-                file.stream.Dispose();
-            }
-            return extractedCount;
-        }
+
 
         public static void UpdateContainers()
         {
@@ -231,12 +209,12 @@ namespace AssetStudio.CLI
             var objectAssetItemDic = new Dictionary<Object, AssetItem>();
             var mihoyoBinDataNames = new List<(PPtr<Object>, string)>();
             var containers = new List<(PPtr<Object>, string)>();
-            var tex2dArrayAssetList = new List<AssetItem>();
+
             foreach (var assetsFile in assetsManager.assetsFileList)
             {
                 foreach (var asset in assetsFile.Objects)
                 {
-                    ProcessAssetData(asset, objectAssetItemDic, mihoyoBinDataNames, containers, tex2dArrayAssetList,ref i);
+                    ProcessAssetData(asset, objectAssetItemDic, mihoyoBinDataNames, containers, ref i);
                 }
             }
             foreach ((var pptr, var name) in mihoyoBinDataNames)
@@ -267,15 +245,7 @@ namespace AssetStudio.CLI
                     UpdateContainers();
                 }
             }
-            foreach (var tex2dAssetItem in tex2dArrayAssetList)
-            {
-                var m_Texture2DArray = (Texture2DArray)tex2dAssetItem.Asset;
-                for (var layer = 0; layer < m_Texture2DArray.m_Depth; layer++)
-                {
-                    var fakeObj = new Texture2D(m_Texture2DArray, layer);
-                    m_Texture2DArray.TextureList.Add(fakeObj);
-                }
-            }
+
 
             var matches = exportableAssets.Where(x =>
             {
@@ -286,10 +256,10 @@ namespace AssetStudio.CLI
             }).ToArray();
             exportableAssets.Clear();
             exportableAssets.AddRange(matches);
-            tex2dArrayAssetList.Clear();
+
         }
 
-        public static void ProcessAssetData(Object asset, Dictionary<Object, AssetItem> objectAssetItemDic, List<(PPtr<Object>, string)> mihoyoBinDataNames, List<(PPtr<Object>, string)> containers, List<AssetItem> tex2dArrayAssetList,ref int i)
+        public static void ProcessAssetData(Object asset, Dictionary<Object, AssetItem> objectAssetItemDic, List<(PPtr<Object>, string)> mihoyoBinDataNames, List<(PPtr<Object>, string)> containers, ref int i)
         {
             var assetItem = new AssetItem(asset);
             objectAssetItemDic.Add(asset, assetItem);
@@ -309,7 +279,7 @@ namespace AssetStudio.CLI
                     if (!string.IsNullOrEmpty(m_Texture2DArray.m_StreamData?.path))
                         assetItem.FullSize = asset.byteSize + m_Texture2DArray.m_StreamData.size;
                     assetItem.Text = m_Texture2DArray.m_Name;
-                    tex2dArrayAssetList.Add(assetItem);
+                    exportable = ClassIDType.Texture2DArray.CanExport();
                     break;
                 case AudioClip m_AudioClip:
                     if (!string.IsNullOrEmpty(m_AudioClip.m_Source))
@@ -352,12 +322,13 @@ namespace AssetStudio.CLI
                         containers.Add((m_Container.Value, m_Container.Key));
                     }
 
-                    exportable = ClassIDType.GameObject.CanExport();
+                    exportable = ClassIDType.ResourceManager.CanExport();
                     break;
+                case Object structured when System.Array.IndexOf(TypeFlags.StructuredTypes, structured.type) >= 0 && structured.type.CanParse() && structured.type.CanExport():
                 case Mesh _ when ClassIDType.Mesh.CanExport():
                 case TextAsset _ when ClassIDType.TextAsset.CanExport():
-                case AnimationClip _ when ClassIDType.Font.CanExport():
-                case Font _ when ClassIDType.GameObject.CanExport():
+                case AnimationClip _ when ClassIDType.AnimationClip.CanExport():
+                case Font _ when ClassIDType.Font.CanExport():
                 case MovieTexture _ when ClassIDType.MovieTexture.CanExport():
                 case Sprite _ when ClassIDType.Sprite.CanExport():
                 case Material _ when ClassIDType.Material.CanExport():
@@ -378,14 +349,20 @@ namespace AssetStudio.CLI
             }
         }
 
-        public static void ExportAssets(string savePath, List<AssetItem> toExportAssets, AssetGroupOption assetGroupOption, ExportType exportType)
+        public static void ExportAssets(string savePath, List<AssetItem> toExportAssets, AssetGroupOption assetGroupOption, ExportType exportType, List<ExportManifest> manifest = null)
         {
             int toExportCount = toExportAssets.Count;
             int exportedCount = 0;
             foreach (var asset in toExportAssets)
             {
                 string exportPath;
-                switch (assetGroupOption)
+                string relative = null;
+                if (manifest != null)
+                {
+                    relative = ExportManifest.RelativeFolder(asset.Type, manifest.Count + 1);
+                    exportPath = Path.Combine(savePath, relative);
+                }
+                else switch (assetGroupOption)
                 {
                     case AssetGroupOption.ByType: //type name
                         exportPath = Path.Combine(savePath, asset.TypeString);
@@ -393,7 +370,7 @@ namespace AssetStudio.CLI
                     case AssetGroupOption.ByContainer: //container path
                         if (!string.IsNullOrEmpty(asset.Container))
                         {
-                            exportPath = Path.HasExtension(asset.Container) ? Path.Combine(savePath, Path.GetDirectoryName(asset.Container)) : Path.Combine(savePath, asset.Container);
+                            exportPath = ExportPaths.ContainerFolder(savePath, asset.Container);
                         }
                         else
                         {
@@ -416,6 +393,8 @@ namespace AssetStudio.CLI
                 }
                 exportPath += Path.DirectorySeparatorChar;
                 Logger.Info($"[{exportedCount}/{toExportCount}] Exporting {asset.TypeString}: {asset.Text}");
+                int before = exportedCount;
+                string status = "Skipped";
                 try
                 {
                     switch (exportType)
@@ -448,8 +427,11 @@ namespace AssetStudio.CLI
                 }
                 catch (Exception ex)
                 {
+                    status = "Failed";
                     Logger.Error($"Export {asset.Type}:{asset.Text} error\r\n{ex.Message}\r\n{ex.StackTrace}");
                 }
+                manifest?.Add(new ExportManifest(asset.Text, asset.Container, asset.Type, asset.m_PathID,
+                    asset.SourceFile.fullName, asset.FullSize, relative, exportedCount > before ? "Exported" : status));
             }
 
             var statusText = exportedCount == 0 ? "Nothing exported." : $"Finished exporting {exportedCount} assets.";

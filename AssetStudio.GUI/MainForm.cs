@@ -49,9 +49,7 @@ namespace AssetStudio.GUI
         private int attributeVertexPosition;
         private int attributeNormalDirection;
         private int attributeVertexColor;
-        private int uniformModelMatrix;
-        private int uniformViewMatrix;
-        private int uniformProjMatrix;
+
         private int vao;
         private OpenTK.Mathematics.Vector3[] vertexData;
         private OpenTK.Mathematics.Vector3[] normalData;
@@ -89,6 +87,53 @@ namespace AssetStudio.GUI
             InitializeLogger();
             InitalizeOptions();
             FMODinit();
+            var darkMode = new ToolStripMenuItem("Dark mode")
+            {
+                CheckOnClick = true,
+                Checked = Properties.Settings.Default.DarkMode
+            };
+            optionsToolStripMenuItem.DropDownItems.Add(darkMode);
+            var keepSpriteSize = new ToolStripMenuItem("Keep original sprite size")
+            {
+                CheckOnClick = true, Checked = Properties.Settings.Default.KeepSpriteSize
+            };
+            keepSpriteSize.CheckedChanged += (_, _) =>
+            {
+                Properties.Settings.Default.KeepSpriteSize = keepSpriteSize.Checked;
+                Properties.Settings.Default.Save();
+            };
+            optionsToolStripMenuItem.DropDownItems.Add(keepSpriteSize);
+            AddAssetTools();
+            AddUpdateMenu();
+            void AddListMenu(string title, ExportListType format, bool structured)
+            {
+                var menu = new ToolStripMenuItem(title);
+                menu.DropDownItems.Add("All assets", null, (_, _) => ExportAssetsList(ExportFilter.All, format, structured));
+                menu.DropDownItems.Add("Selected assets", null, (_, _) => ExportAssetsList(ExportFilter.Selected, format, structured));
+                menu.DropDownItems.Add("Filtered assets", null, (_, _) => ExportAssetsList(ExportFilter.Filtered, format, structured));
+                exportToolStripMenuItem.DropDownItems.Add(menu);
+            }
+            AddListMenu("Asset list to JSON", ExportListType.JSON, false);
+            AddListMenu("Structured + JSON", ExportListType.JSON, true);
+            AddListMenu("Structured + XML", ExportListType.XML, true);
+            foreach (bool scene in new[] { false, true })
+            {
+                var menu = new ToolStripMenuItem(scene ? "Scene lightmaps" : "Arknights character art / Spine");
+                menu.DropDownItems.Add("All assets", null, (_, _) => ExportRelatedAssets(scene, false));
+                menu.DropDownItems.Add("Selected assets", null, (_, _) => ExportRelatedAssets(scene, true));
+                exportToolStripMenuItem.DropDownItems.Add(menu);
+            }
+            modelToolStripMenuItem.DropDownItems.Add("Export to Blender", null, ExportToBlender);
+            modelToolStripMenuItem.DropDownItems.Add("Export checked models as OBJ", null, ExportCheckedObj);
+            darkMode.CheckedChanged += (_, _) =>
+            {
+                Properties.Settings.Default.DarkMode = darkMode.Checked;
+                Properties.Settings.Default.Save();
+                ThemeManager.ApplyToOpenForms(darkMode.Checked ? AppTheme.Dark : AppTheme.Light);
+            };
+            AddLanguageMenu();
+            if (darkMode.Checked)
+                ThemeManager.Apply(this, AppTheme.Dark);
         }
 
         private void InitializeExportOptions()
@@ -458,7 +503,7 @@ namespace AssetStudio.GUI
                             break;
                         case Keys.S:
                             //Toggle Shade
-                            shadeMode = (shadeMode + 1) % 2;
+                            shadeMode = (shadeMode + 1) % (previewParts.Count > 0 ? 3 : 2);
                             glControl.Invalidate();
                             break;
                         case Keys.N:
@@ -861,7 +906,12 @@ namespace AssetStudio.GUI
             sortColumn = e.Column;
             assetListView.BeginUpdate();
             assetListView.SelectedIndices.Clear();
-            if (sortColumn == 4) //FullSize
+            if (sortColumn == 5 || sortColumn == 6)
+            {
+                int Dimension(AssetItem item) => item.Asset is Texture2D t ? (sortColumn == 5 ? t.m_Width : t.m_Height) : -1;
+                visibleAssets.Sort((x, y) => reverseSort ? Dimension(y).CompareTo(Dimension(x)) : Dimension(x).CompareTo(Dimension(y)));
+            }
+            else if (sortColumn == 4) //FullSize
             {
                 visibleAssets.Sort((a, b) =>
                 {
@@ -1215,8 +1265,10 @@ namespace AssetStudio.GUI
 
         private void PreviewTextAsset(TextAsset m_TextAsset)
         {
-            var text = Encoding.UTF8.GetString(m_TextAsset.m_Script);
-            text = text.Replace("\n", "\r\n").Replace("\0", "");
+            var bytes = m_TextAsset.m_Script;
+            var kind = LuaBytecode.Identify(bytes);
+            var text = kind == null ? Encoding.UTF8.GetString(bytes) : LuaBytecode.Decompile(bytes) ?? $"{kind} bytecode. Use Misc → Install Lua tools… to add the matching decompiler.";
+            text = text.ReplaceLineEndings("\r\n").Replace("\0", "");
             PreviewText(text);
         }
 
@@ -1284,6 +1336,7 @@ namespace AssetStudio.GUI
 
         private void PreviewMesh(Mesh m_Mesh)
         {
+            ClearPreviewMaterials();
             m_Mesh.ProcessData();
             if (m_Mesh.m_VertexCount > 0)
             {
@@ -1478,14 +1531,24 @@ namespace AssetStudio.GUI
             {
                 viewMatrixData = Matrix4.CreateRotationY(-(float)Math.PI / 4) * Matrix4.CreateRotationX(-(float)Math.PI / 6);
                 #region Vertices
-                vertexData = model.MeshList.SelectMany(x => x.VertexList).Select(x => new OpenTK.Mathematics.Vector3(x.Vertex.X, x.Vertex.Y, x.Vertex.Z)).ToArray();
+                int count = model.MeshList.Sum(m => m.VertexList.Count);
+                if (count == 0) { StatusStripUpdate("This model has no vertices."); return; }
+                vertexData = new OpenTK.Mathematics.Vector3[count];
+                normalData = new OpenTK.Mathematics.Vector3[count];
+                int next = 0;
+                foreach (var mesh in model.MeshList)
+                foreach (var (position, normal) in ModelConverter.WorldVertices(model, mesh))
+                {
+                    vertexData[next] = new OpenTK.Mathematics.Vector3(position.X, position.Y, position.Z);
+                    normalData[next++] = new OpenTK.Mathematics.Vector3(normal.X, normal.Y, normal.Z);
+                }
                 // Calculate Bounding
                 var min = vertexData.Aggregate(OpenTK.Mathematics.Vector3.ComponentMin);
                 var max = vertexData.Aggregate(OpenTK.Mathematics.Vector3.ComponentMax);
 
                 // Calculate modelMatrix
                 var dist = max - min;
-                var offset = (max - min) / 2;
+                var offset = (max + min) / 2;
                 float d = Math.Max(1e-5f, dist.Length);
                 modelMatrixData = Matrix4.CreateTranslation(-offset) * Matrix4.CreateScale(2f / d);
                 #endregion
@@ -1509,7 +1572,7 @@ namespace AssetStudio.GUI
                 indiceData = indices.ToArray();
                 #endregion
                 #region Normals
-                normalData = model.MeshList.SelectMany(x => x.VertexList).Select(x => new OpenTK.Mathematics.Vector3(x.Normal.X, x.Normal.Y, x.Normal.Z)).ToArray();
+
                 // calculate normal by ourself
                 normal2Data = new OpenTK.Mathematics.Vector3[vertexData.Length];
                 int[] normalCalculatedCount = new int[vertexData.Length];
@@ -1539,6 +1602,7 @@ namespace AssetStudio.GUI
                 colorData = model.MeshList.SelectMany(x => x.VertexList).Select(x => new OpenTK.Mathematics.Vector4(x.Color.R, x.Color.G, x.Color.B, x.Color.A)).ToArray();
                 #endregion
                 glControl.Visible = true;
+                PreparePreviewMaterials(model);
                 CreateVAO();
                 StatusStripUpdate("Using OpenGL Version: " + GL.GetString(StringName.Version) + "\n"
                                   + "'Mouse Left'=Rotate | 'Mouse Right'=Move | 'Mouse Wheel'=Zoom \n"
@@ -1552,7 +1616,7 @@ namespace AssetStudio.GUI
 
         private void PreviewSprite(AssetItem assetItem, Sprite m_Sprite)
         {
-            var image = m_Sprite.GetImage();
+            var image = m_Sprite.GetImage(Properties.Settings.Default.KeepSpriteSize);
             if (image != null)
             {
                 var bitmap = new DirectBitmap(image.ConvertToBytes(), image.Width, image.Height);
@@ -1612,6 +1676,7 @@ namespace AssetStudio.GUI
 
         public void ResetForm()
         {
+            ClearPreviewMaterials();
             Text = $"Studio v{Application.ProductVersion}";
             assetsManager.Clear();
             assemblyLoader.Clear();
@@ -1967,155 +2032,77 @@ namespace AssetStudio.GUI
 
         private void FilterAssetList()
         {
+            var previous = visibleAssets;
             assetListView.BeginUpdate();
-            assetListView.SelectedIndices.Clear();
-            var show = new List<ClassIDType>();
+            try
+            {
+                visibleAssets = GetFilteredAssets(listSearch.Text);
+                assetListView.SelectedIndices.Clear();
+                assetListView.VirtualListSize = visibleAssets.Count;
+            }
+            catch (Exception ex) when (ex is ArgumentException or RegexMatchTimeoutException)
+            {
+                visibleAssets = previous;
+                StatusStripUpdate(ex.Message);
+            }
+            finally { assetListView.EndUpdate(); }
+        }
+
+        private List<AssetItem> GetFilteredAssets(string search)
+        {
+            var result = exportableAssets;
             if (!allToolStripMenuItem.Checked)
             {
-                for (var i = 1; i < filterTypeToolStripMenuItem.DropDownItems.Count; i++)
-                {
-                    var item = (ToolStripMenuItem)filterTypeToolStripMenuItem.DropDownItems[i];
-                    if (item.Checked)
-                    {
-                        show.Add((ClassIDType)Enum.Parse(typeof(ClassIDType), item.Text));
-                    }
-                }
-                visibleAssets = exportableAssets.FindAll(x => show.Contains(x.Type));
-            }
-            else
-            {
-                visibleAssets = exportableAssets;
+                var show = filterTypeToolStripMenuItem.DropDownItems.OfType<ToolStripMenuItem>()
+                    .Where(item => item.Checked && item != allToolStripMenuItem)
+                    .Select(item => Enum.Parse<ClassIDType>(item.Text)).ToHashSet();
+                result = result.FindAll(x => show.Contains(x.Type));
             }
             if (Properties.Settings.Default.modelsOnly)
             {
-                var models = visibleAssets.FindAll(x => x.Type == ClassIDType.Animator || x.Type == ClassIDType.GameObject);
-                foreach (var model in models)
+                result = result.FindAll(x => x.Asset switch
                 {
-                    var hasModel = model.Asset switch
+                    GameObject gameObject => gameObject.HasModel(),
+                    Animator animator => animator.m_GameObject.TryGet(out var owner) && owner.HasModel(),
+                    _ => true
+                });
+            }
+            if (string.IsNullOrWhiteSpace(search)) return result;
+            if (!search.StartsWith('#') && !search.StartsWith('!')) return result.FindAll(AssetSearch.Compile(search));
+
+            var pathIdRegex = new Regex(search[1..], RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(250));
+            if (search.StartsWith('#'))
+            {
+                var matches = assetsManager.PathIdToPptrs.Where(pair => pair.Value.Any(id => pathIdRegex.IsMatch(id.ToString())))
+                    .Select(pair => pair.Key).ToHashSet();
+                return result.FindAll(x => matches.Contains(x.m_PathID));
+            }
+            if (assetsManager.PathIDsByObjectCache == null)
+            {
+                var dumpPathIDRegex = new Regex(@"(?:_PathID\s*=\s*|""m_PathID""\s*:\s*)(-?\d+)", RegexOptions.Compiled);
+                assetsManager.PathIDsByObjectCache = assetsManager.assetsFileList
+                    .SelectMany(file => file.ObjectsDic.Values)
+                    .Where(obj => obj.type.CanParse())
+                    .Select(obj =>
                     {
-                        GameObject m_GameObject => m_GameObject.HasModel(),
-                        Animator m_Animator => m_Animator.m_GameObject.TryGet(out var gameObject) && gameObject.HasModel(),
-                        _ => throw new NotImplementedException()
-                    };
-                    if (!hasModel)
-                    {
-                        visibleAssets.Remove(model);
-                    }
-                }
+                        try
+                        {
+                            var ids = dumpPathIDRegex.Matches(DumpAsset(obj) ?? "").Cast<Match>()
+                                .Select(m => long.Parse(m.Groups[1].Value)).ToList();
+                            return new { obj, ids };
+                        }
+                        catch (Exception ex)
+                        {
+                            Logger.Info($"PathID lookup failed for {obj.Name} {obj.m_PathID}: {ex.Message}");
+                            return null;
+                        }
+                    })
+                    .Where(x => x != null && x.ids.Count > 0)
+                    .ToDictionary(x => x.obj, x => x.ids);
             }
-            if (listSearch.Text.StartsWith("#"))
-            {
-                string pattern = listSearch.Text.Substring(1);
-                var pathIdRegex = new Regex(pattern, RegexOptions.Compiled | RegexOptions.IgnoreCase);
-
-                //      if (assetsManager.PathIDsByObjectCache == null)
-                //      {
-                //          var dumpPathIDRegex = new Regex(@"_PathID\s*=\s*(-?\d+)", RegexOptions.Compiled);
-                //          assetsManager.PathIDsByObjectCache = assetsManager.assetsFileList
-                //.SelectMany(file => file.ObjectsDic.Values)
-                //.Where(obj => obj.type.CanParse())
-                //.Select(obj =>
-                //{
-                //    try
-                //    {
-                //        var ids = dumpPathIDRegex.Matches(obj.Dump())
-                //            .Cast<Match>()
-                //            .Select(m => long.Parse(m.Groups[1].Value))
-                //            .ToList();
-
-                //        return new { obj, ids };
-                //    }
-                //    catch
-                //    {
-                //        Logger.Info($"FAILED pathid lookup (disable type parse) {obj.Name} {obj.m_PathID} {obj.type}");
-                //        return null; // Skip this object
-                //    }
-                //})
-                //.Where(x => x != null && x.ids.Count > 0)
-                //.ToDictionary(x => x.obj, x => x.ids);
-
-                //      }
-
-                var pathIDsByObject = assetsManager.PathIdToPptrs;
-                var matchingObjects = pathIDsByObject
-                    .Where(kvp => kvp.Value.Any(id => pathIdRegex.IsMatch(id.ToString())))
-                    .Select(kvp => kvp.Key)
-                    .ToList();
-
-                var matchingPathIDs = matchingObjects.ToHashSet();
-
-                visibleAssets = visibleAssets
-                    .Where(x => matchingPathIDs.Contains(x.m_PathID))
-                    .ToList();
-            }
-            if (listSearch.Text.StartsWith("!"))
-            {
-                string pattern = listSearch.Text.Substring(1);
-                var pathIdRegex = new Regex(pattern, RegexOptions.Compiled | RegexOptions.IgnoreCase);
-
-                if (assetsManager.PathIDsByObjectCache == null)
-                {
-                    var dumpPathIDRegex = new Regex(
-@"(?:_PathID\s*=\s*|""m_PathID""\s*:\s*)(-?\d+)",
-RegexOptions.Compiled
-);
-                    assetsManager.PathIDsByObjectCache = assetsManager.assetsFileList
-          .SelectMany(file => file.ObjectsDic.Values)
-          .Where(obj => obj.type.CanParse())
-          .Select(obj =>
-          {
-              try
-              {
-                  var ids = dumpPathIDRegex.Matches(DumpAsset(obj) ?? "")
-                      .Cast<Match>()
-                      .Select(m => long.Parse(m.Groups[1].Value))
-                      .ToList();
-
-                  return new { obj, ids };
-              }
-              catch
-              {
-                  Logger.Info($"FAILED pathid lookup (disable type parse) {obj.Name} {obj.m_PathID} {obj.type}");
-                  return null;
-              }
-          })
-          .Where(x => x != null && x.ids.Count > 0)
-          .ToDictionary(x => x.obj, x => x.ids);
-                }
-
-                var pathIDsByObject = assetsManager.PathIDsByObjectCache;
-                var matchingObjects = pathIDsByObject
-                    .Where(kvp => kvp.Value.Any(id => pathIdRegex.IsMatch(id.ToString())))
-                    .Select(kvp => kvp.Key)
-                    .ToList();
-
-                var matchingPathIDs = matchingObjects.Select(o => o.m_PathID).ToHashSet();
-
-                visibleAssets = visibleAssets
-                    .Where(x => matchingPathIDs.Contains(x.m_PathID))
-                    .ToList();
-            }
-
-
-            if (!string.IsNullOrWhiteSpace(listSearch.Text) && !listSearch.Text.StartsWith("#") && !listSearch.Text.StartsWith("!"))
-            {
-                try
-                {
-                    Regex.Match("", listSearch.Text, RegexOptions.IgnoreCase);
-                }
-                catch (Exception ex)
-                {
-                    Logger.Error("Invalid Regex.\n" + ex.Message);
-                    listSearch.Text = "";
-                }
-                var regex = new Regex(listSearch.Text, RegexOptions.IgnoreCase);
-                visibleAssets = visibleAssets.FindAll(
-                    x => regex.IsMatch(x.Text) ||
-                    regex.IsMatch(x.SubItems[1].Text) ||
-                    regex.IsMatch(x.SubItems[3].Text));
-            }
-            assetListView.VirtualListSize = visibleAssets.Count;
-            assetListView.EndUpdate();
+            var objects = assetsManager.PathIDsByObjectCache.Where(pair => pair.Value.Any(id => pathIdRegex.IsMatch(id.ToString())))
+                .Select(pair => pair.Key).ToHashSet();
+            return result.FindAll(x => objects.Contains(x.Asset));
         }
 
         private async void ExportAssets(ExportFilter type, ExportType exportType)
@@ -2151,38 +2138,38 @@ RegexOptions.Compiled
             }
         }
 
-        private void ExportAssetsList(ExportFilter type)
+        private async void ExportAssetsList(ExportFilter type, ExportListType format = ExportListType.XML, bool structured = false)
         {
-            // XXX: Only exporting as XML for now, but would JSON(/CSV/other) be useful too?
-
-            if (exportableAssets.Count > 0)
+            var items = type switch
             {
-                var saveFolderDialog = new OpenFolderDialog();
-                saveFolderDialog.InitialFolder = saveDirectoryBackup;
-                if (saveFolderDialog.ShowDialog(this) == DialogResult.OK)
+                ExportFilter.All => exportableAssets.ToList(),
+                ExportFilter.Selected => GetSelectedAssets(),
+                _ => visibleAssets.ToList()
+            };
+            if (items.Count == 0)
+            {
+                StatusStripUpdate("No assets in this selection.");
+                return;
+            }
+            var dialog = new OpenFolderDialog { InitialFolder = saveDirectoryBackup };
+            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+            saveDirectoryBackup = dialog.Folder;
+            try
+            {
+                if (structured)
                 {
-                    timer.Stop();
-                    saveDirectoryBackup = saveFolderDialog.Folder;
-                    List<AssetItem> toExportAssets = null;
-                    switch (type)
-                    {
-                        case ExportFilter.All:
-                            toExportAssets = exportableAssets;
-                            break;
-                        case ExportFilter.Selected:
-                            toExportAssets = GetSelectedAssets();
-                            break;
-                        case ExportFilter.Filtered:
-                            toExportAssets = visibleAssets;
-                            break;
-                    }
-                    Studio.ExportAssetsList(saveFolderDialog.Folder, toExportAssets, ExportListType.XML);
+                    var folder = Path.Combine(dialog.Folder, $"assets-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}");
+                    Directory.CreateDirectory(folder);
+                    await Studio.ExportAssets(folder, items, ExportType.Convert, Properties.Settings.Default.openAfterExport, format);
+                }
+                else
+                {
+                    var file = Path.Combine(dialog.Folder, format == ExportListType.JSON ? "assets.json" : "assets.xml");
+                    if (File.Exists(file) && MessageBox.Show(this, $"Replace {file}?", "Export", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+                    await Studio.ExportAssetsList(dialog.Folder, items, format);
                 }
             }
-            else
-            {
-                StatusStripUpdate("No exportable assets loaded");
-            }
+            catch (Exception ex) { MessageBox.Show(this, ex.Message, "Export", MessageBoxButtons.OK, MessageBoxIcon.Error); }
         }
 
         private void toolStripMenuItem15_Click(object sender, EventArgs e)
@@ -3156,24 +3143,22 @@ RegexOptions.Compiled
             pgmID = GL.CreateProgram();
             LoadShader("vs", ShaderType.VertexShader, pgmID, out int vsID);
             LoadShader("fs", ShaderType.FragmentShader, pgmID, out int fsID);
-            GL.LinkProgram(pgmID);
+            LinkPreviewProgram(pgmID);
 
             pgmColorID = GL.CreateProgram();
             LoadShader("vs", ShaderType.VertexShader, pgmColorID, out vsID);
             LoadShader("fsColor", ShaderType.FragmentShader, pgmColorID, out fsID);
-            GL.LinkProgram(pgmColorID);
+            LinkPreviewProgram(pgmColorID);
 
             pgmBlackID = GL.CreateProgram();
             LoadShader("vs", ShaderType.VertexShader, pgmBlackID, out vsID);
             LoadShader("fsBlack", ShaderType.FragmentShader, pgmBlackID, out fsID);
-            GL.LinkProgram(pgmBlackID);
+            LinkPreviewProgram(pgmBlackID);
 
             attributeVertexPosition = GL.GetAttribLocation(pgmID, "vertexPosition");
             attributeNormalDirection = GL.GetAttribLocation(pgmID, "normalDirection");
             attributeVertexColor = GL.GetAttribLocation(pgmColorID, "vertexColor");
-            uniformModelMatrix = GL.GetUniformLocation(pgmID, "modelMatrix");
-            uniformViewMatrix = GL.GetUniformLocation(pgmID, "viewMatrix");
-            uniformProjMatrix = GL.GetUniformLocation(pgmID, "projMatrix");
+
         }
 
         private static void LoadShader(string filename, ShaderType type, int program, out int address)
@@ -3210,12 +3195,6 @@ RegexOptions.Compiled
             GL.EnableVertexAttribArray(address);
         }
 
-        private static void CreateVBO(out int vboAddress, Matrix4 data, int address)
-        {
-            GL.GenBuffers(1, out vboAddress);
-            GL.UniformMatrix4(address, false, ref data);
-        }
-
         private static void CreateEBO(out int address, int[] data)
         {
             GL.GenBuffers(1, out address);
@@ -3228,26 +3207,24 @@ RegexOptions.Compiled
 
         private void CreateVAO()
         {
+            glControl.MakeCurrent();
             GL.DeleteVertexArray(vao);
             GL.GenVertexArrays(1, out vao);
             GL.BindVertexArray(vao);
-            CreateVBO(out var vboPositions, vertexData, attributeVertexPosition);
-            if (normalMode == 0)
-            {
-                CreateVBO(out var vboNormals, normal2Data, attributeNormalDirection);
-            }
-            else
-            {
-                if (normalData != null)
-                    CreateVBO(out var vboNormals, normalData, attributeNormalDirection);
-            }
-            CreateVBO(out var vboColors, colorData, attributeVertexColor);
-            CreateVBO(out var vboModelMatrix, modelMatrixData, uniformModelMatrix);
-            CreateVBO(out var vboViewMatrix, viewMatrixData, uniformViewMatrix);
-            CreateVBO(out var vboProjMatrix, projMatrixData, uniformProjMatrix);
-            CreateEBO(out var eboElements, indiceData);
+            CreateVBO(out var positions, vertexData, attributeVertexPosition);
+            CreateVBO(out var normals, normalMode == 0 || normalData == null ? normal2Data : normalData, attributeNormalDirection);
+            CreateVBO(out var colors, colorData, attributeVertexColor);
+            int uv = 0;
+            if (previewUV != null) CreateVBO(out uv, previewUV, 3);
+            CreateEBO(out var elements, indiceData);
             GL.BindBuffer(BufferTarget.ArrayBuffer, 0);
             GL.BindVertexArray(0);
+            // Buffer storage lives until the VAO no longer references it.
+            GL.DeleteBuffer(positions);
+            GL.DeleteBuffer(normals);
+            GL.DeleteBuffer(colors);
+            GL.DeleteBuffer(uv);
+            GL.DeleteBuffer(elements);
         }
 
         private void ChangeGLSize(Size size)
@@ -3281,22 +3258,14 @@ RegexOptions.Compiled
             GL.BindVertexArray(vao);
             if (wireFrameMode == 0 || wireFrameMode == 2)
             {
-                GL.UseProgram(shadeMode == 0 ? pgmID : pgmColorID);
-                GL.UniformMatrix4(uniformModelMatrix, false, ref modelMatrixData);
-                GL.UniformMatrix4(uniformViewMatrix, false, ref viewMatrixData);
-                GL.UniformMatrix4(uniformProjMatrix, false, ref projMatrixData);
-                GL.PolygonMode(MaterialFace.FrontAndBack, PolygonMode.Fill);
-                GL.DrawElements(PrimitiveType.Triangles, indiceData.Length, DrawElementsType.UnsignedInt, 0);
+                DrawPreviewSurface();
             }
             //Wireframe
             if (wireFrameMode == 1 || wireFrameMode == 2)
             {
                 GL.Enable(EnableCap.PolygonOffsetLine);
                 GL.PolygonOffset(-1, -1);
-                GL.UseProgram(pgmBlackID);
-                GL.UniformMatrix4(uniformModelMatrix, false, ref modelMatrixData);
-                GL.UniformMatrix4(uniformViewMatrix, false, ref viewMatrixData);
-                GL.UniformMatrix4(uniformProjMatrix, false, ref projMatrixData);
+                UsePreviewProgram(pgmBlackID);
                 GL.PolygonMode(MaterialFace.FrontAndBack, PolygonMode.Line);
                 GL.DrawElements(PrimitiveType.Triangles, indiceData.Length, DrawElementsType.UnsignedInt, 0);
                 GL.Disable(EnableCap.PolygonOffsetLine);

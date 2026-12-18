@@ -34,6 +34,9 @@ namespace AssetStudio
             reader.AlignStream(); 
 
             var image_data_size = reader.ReadInt32();
+            if (m_Width < 0 || m_Height < 0 || m_Depth < 0 || m_Depth > 65536 || image_data_size < 0 ||
+                image_data_size > reader.byteStart + reader.byteSize - reader.Position)
+                throw new System.IO.InvalidDataException("Invalid texture array dimensions or payload.");
             if (image_data_size == 0)
             {
                 m_StreamData = new StreamingInfo(reader);
@@ -41,7 +44,7 @@ namespace AssetStudio
 
             if (!string.IsNullOrEmpty(m_StreamData?.path))
             {
-                image_data = new ResourceReader(m_StreamData.path, assetsFile, m_StreamData.offset, (int)m_StreamData.size);
+                image_data = new ResourceReader(m_StreamData.path, assetsFile, m_StreamData.offset, m_StreamData.size);
             }
             else
             {
@@ -49,6 +52,15 @@ namespace AssetStudio
             }
 
             TextureList = new List<Texture2D>();
+            long available = string.IsNullOrEmpty(m_StreamData?.path) ? image_data_size : (long)m_StreamData.size;
+            if (available == 0 || m_Depth == 0) return;
+            if (m_DataSize == 0) m_DataSize = (uint)available;
+            if (m_DataSize > available || m_DataSize % m_Depth != 0 || m_DataSize / m_Depth > int.MaxValue)
+            {
+                Logger.Warn($"Cannot split texture array {m_Name}: inconsistent layer sizes.");
+                return;
+            }
+            for (int layer = 0; layer < m_Depth; layer++) TextureList.Add(new Texture2D(this, layer));
         }
     }
 }
