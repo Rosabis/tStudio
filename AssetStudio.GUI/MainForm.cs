@@ -2226,10 +2226,15 @@ namespace AssetStudio.GUI
         }
         private async void toolStripMenuItem19_DropDownOpening(object sender, EventArgs e)
         {
-            if (specifyAIVersion.Enabled && await AIVersionManager.FetchVersions())
+            if (!specifyAIVersion.Enabled) return;
+            specifyAIVersion.Enabled = false;
+            try
             {
-                UpdateVersionList();
+                if (await AIVersionManager.FetchVersions()) UpdateVersionList();
+                else StatusStripUpdate("AI version list unavailable. Check your connection and reopen the menu.");
             }
+            catch (Exception ex) { Logger.Warning($"Cannot load AI versions: {ex.Message}"); }
+            finally { specifyAIVersion.Enabled = true; }
         }
 
         private async void helpToolStripButton_click(object sender, EventArgs e)
@@ -2251,7 +2256,7 @@ namespace AssetStudio.GUI
 
         private async void toolStripComboBox1_SelectedIndexChanged(object sender, EventArgs e)
         {
-            if (specifyAIVersion.SelectedIndex == 0)
+            if (specifyAIVersion.SelectedIndex <= 0)
             {
                 return;
             }
@@ -2269,29 +2274,38 @@ namespace AssetStudio.GUI
             }
 
             Logger.Info($"Loading AI v{version}");
-            InvokeUpdate(specifyAIVersion, false);
-            var path = await AIVersionManager.FetchAI(version);
-            await Task.Run(() => ResourceIndex.FromFile(path));
-            UpdateContainers();
-            UpdateVersionList();
-            InvokeUpdate(specifyAIVersion, true);
+            specifyAIVersion.Enabled = false;
+            try
+            {
+                var path = await AIVersionManager.FetchAI(version);
+                if (string.IsNullOrEmpty(path))
+                {
+                    specifyAIVersion.SelectedIndex = 0;
+                    StatusStripUpdate($"AI v{version} unavailable. Check the log and retry.");
+                    return;
+                }
+                await Task.Run(() => ResourceIndex.FromFile(path));
+                UpdateContainers();
+                UpdateVersionList();
+            }
+            catch (Exception ex) { Logger.Warning($"Cannot load AI v{version}: {ex.Message}"); }
+            finally { specifyAIVersion.Enabled = true; }
         }
 
         private void UpdateVersionList()
         {
-            var selectedIndex = specifyAIVersion.SelectedIndex;
-            specifyAIVersion.Items.Clear();
-            specifyAIVersion.Items.Add("None");
-
+            var selected = specifyAIVersion.SelectedItem?.ToString().Split(' ')[0];
             var versions = AIVersionManager.GetVersions();
-            foreach (var version in versions)
+            specifyAIVersion.SelectedIndexChanged -= toolStripComboBox1_SelectedIndexChanged;
+            try
             {
-                specifyAIVersion.Items.Add(version.Item1 + (version.Item2 ? " (cached)" : ""));
+                specifyAIVersion.Items.Clear();
+                specifyAIVersion.Items.Add("None");
+                foreach (var (version, cached) in versions)
+                    specifyAIVersion.Items.Add(version + (cached ? " (cached)" : ""));
+                specifyAIVersion.SelectedIndex = versions.FindIndex(v => v.Item1 == selected) + 1;
             }
-
-            specifyAIVersion.SelectedIndexChanged -= new EventHandler(toolStripComboBox1_SelectedIndexChanged);
-            specifyAIVersion.SelectedIndex = selectedIndex;
-            specifyAIVersion.SelectedIndexChanged += new EventHandler(toolStripComboBox1_SelectedIndexChanged);
+            finally { specifyAIVersion.SelectedIndexChanged += toolStripComboBox1_SelectedIndexChanged; }
         }
 
         private void UpdateContainers()

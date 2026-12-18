@@ -1,9 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Net;
+using System.Net.Http;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Xml.Linq;
 using AssetStudio;
 using AssetStudio.GUI;
@@ -44,6 +48,19 @@ var temp = Directory.CreateTempSubdirectory();
 try
 {
     ExportChecks.Run(temp.FullName);
+    var listPath = Path.Combine(temp.FullName, "AI", "version-index.json");
+    var refresh = typeof(AIVersionManager).GetMethod("Refresh", BindingFlags.NonPublic | BindingFlags.Static);
+    using var handler = new IndexHandler();
+    using var client = new HttpClient(handler);
+    Task RefreshList() => (Task)refresh.Invoke(null, new object[] { client, "version-index.json", listPath });
+    await RefreshList();
+    Check(handler.Requests == 1 && AIVersionManager.GetVersions()[0].Item1 == "1.0", "AI list required a commit lookup");
+    handler.Status = HttpStatusCode.Forbidden;
+    await RefreshList();
+    handler.Status = HttpStatusCode.OK;
+    handler.Body = "[]";
+    await RefreshList();
+    Check(File.ReadAllText(listPath) == IndexHandler.List && AIVersionManager.GetVersions()[0].Item1 == "1.0", "AI cache lost on refresh failure");
     string badArchive = Path.Combine(temp.FullName, "bad.zip");
     File.WriteAllBytes(badArchive, new byte[4]);
     try { LuaBytecode.InstallTools(badArchive); throw new Exception("Unexpected Lua archive accepted"); }
@@ -73,3 +90,20 @@ var first = program.GetSubProgram(0);
 Check(first == program.GetSubProgram(0) && program.m_SubPrograms[1] == null, "Shader lazy loading failed");
 try { program.GetSubProgram(1); throw new Exception("Invalid shader range accepted"); }
 catch (InvalidDataException) { }
+
+sealed class IndexHandler : HttpMessageHandler
+{
+    public const string List = """[{"Version":"1.0","MappedPath":"mapped/test.json"}]""";
+    public string Body = List;
+    public HttpStatusCode Status = HttpStatusCode.OK;
+    public int Requests;
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        if (++Requests > 1 && request.Headers.IfNoneMatch.ToString() != "\"test\"")
+            throw new InvalidOperationException("Missing AI cache validator");
+        var response = new HttpResponseMessage(Status) { Content = new StringContent(Body) };
+        response.Headers.ETag = new System.Net.Http.Headers.EntityTagHeaderValue("\"test\"");
+        return Task.FromResult(response);
+    }
+}
